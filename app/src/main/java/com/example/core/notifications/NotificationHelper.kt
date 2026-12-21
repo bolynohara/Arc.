@@ -17,6 +17,7 @@ import com.example.R
 
 object NotificationHelper {
     const val CHANNEL_PRAYER = "harmoni_prayer_channel"
+    const val CHANNEL_PRAYER_ADZAN = "harmoni_prayer_adzan_channel"
     const val CHANNEL_REMINDER = "harmoni_reminder_channel"
 
     fun createChannels(context: Context) {
@@ -29,6 +30,16 @@ object NotificationHelper {
             ).apply {
                 description = context.getString(R.string.notif_channel_prayer_desc)
             }
+            // Dedicated silent-notification channel so custom Adzan audio plays cleanly without overlapping default chime
+            val prayerAdzanChannel = NotificationChannel(
+                CHANNEL_PRAYER_ADZAN,
+                "Alarm Adzan Solat",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alarm otomatis waktu solat dengan suara adzan pilihan"
+                setSound(null, null)
+                enableVibration(true)
+            }
             val reminderChannel = NotificationChannel(
                 CHANNEL_REMINDER,
                 context.getString(R.string.notif_channel_reminder_name),
@@ -37,6 +48,7 @@ object NotificationHelper {
                 description = context.getString(R.string.notif_channel_reminder_desc)
             }
             manager.createNotificationChannel(prayerChannel)
+            manager.createNotificationChannel(prayerAdzanChannel)
             manager.createNotificationChannel(reminderChannel)
         }
     }
@@ -57,7 +69,8 @@ object NotificationHelper {
         notificationId: Int,
         title: String,
         message: String,
-        channelId: String = CHANNEL_REMINDER
+        channelId: String = CHANNEL_REMINDER,
+        withStopAdzanAction: Boolean = false
     ) {
         if (!hasNotificationPermission(context)) return
         createChannels(context)
@@ -71,17 +84,35 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val isPrayer = channelId == CHANNEL_PRAYER || channelId == CHANNEL_PRAYER_ADZAN
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(
-                if (channelId == CHANNEL_PRAYER) NotificationCompat.PRIORITY_HIGH
-                else NotificationCompat.PRIORITY_DEFAULT
-            )
+            .setPriority(if (isPrayer) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(if (withStopAdzanAction) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
+
+        if (withStopAdzanAction) {
+            val stopIntent = Intent(context, ReminderReceiver::class.java).apply {
+                action = ReminderReceiver.ACTION_STOP_ADZAN
+                putExtra(ReminderReceiver.EXTRA_ID, notificationId)
+            }
+            val stopPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId + 5000,
+                stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                R.drawable.ic_notification,
+                "Matikan Adzan",
+                stopPendingIntent
+            )
+            builder.setDeleteIntent(stopPendingIntent)
+        }
 
         runCatching {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
@@ -94,15 +125,20 @@ object NotificationHelper {
         triggerAtMillis: Long,
         title: String,
         message: String,
-        channelId: String = CHANNEL_REMINDER
+        channelId: String = CHANNEL_REMINDER,
+        playAdzan: Boolean = false,
+        adzanSoundKey: String = AdzanSoundOption.MAKKAH.key,
+        exactAlarm: Boolean = false
     ) {
         if (triggerAtMillis <= System.currentTimeMillis()) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(ReminderReceiver.EXTRA_TITLE, title)
             putExtra(ReminderReceiver.EXTRA_MESSAGE, message)
-            putExtra(ReminderReceiver.EXTRA_CHANNEL, channelId)
+            putExtra(ReminderReceiver.EXTRA_CHANNEL, if (playAdzan) CHANNEL_PRAYER_ADZAN else channelId)
             putExtra(ReminderReceiver.EXTRA_ID, requestCode)
+            putExtra(ReminderReceiver.EXTRA_PLAY_ADZAN, playAdzan)
+            putExtra(ReminderReceiver.EXTRA_ADZAN_KEY, adzanSoundKey)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -111,11 +147,24 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         runCatching {
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMillis,
-                pendingIntent
-            )
+            val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+            if (exactAlarm && canExact) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            }
         }
     }
 

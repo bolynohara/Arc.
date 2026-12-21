@@ -52,8 +52,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -326,10 +329,8 @@ internal fun CustomColorPickerDialog(
 internal fun GlassEffectDialog(
     glassIntensity: Float,
     smoothAnimations: Boolean,
-    liteMode: Boolean,
     onGlassIntensityChange: (Float) -> Unit,
     onSmoothAnimationsChange: (Boolean) -> Unit,
-    onLiteModeChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -343,41 +344,20 @@ internal fun GlassEffectDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Mode Ringan", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "Matikan efek transparan & animasi untuk performa lebih ringan",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = liteMode,
-                        onCheckedChange = onLiteModeChange,
-                        modifier = Modifier.testTag("settings_dialog_lite_mode_switch")
-                    )
-                }
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     Text(
                         "Intensitas Liquid Glass",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (liteMode) cs.onSurfaceVariant else cs.onSurface
+                        color = cs.onSurface
                     )
                     Text(
-                        if (liteMode) "Off" else "${(glassIntensity * 100).roundToInt()}%",
+                        "${(glassIntensity * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (liteMode) cs.onSurfaceVariant else cs.primary
+                        color = cs.primary
                     )
                 }
                 Slider(
                     value = glassIntensity,
                     onValueChange = onGlassIntensityChange,
-                    enabled = !liteMode,
                     valueRange = 0.25f..1.0f,
                     modifier = Modifier.testTag("settings_glass_slider")
                 )
@@ -391,18 +371,17 @@ internal fun GlassEffectDialog(
                         Text(
                             "Animasi Halus & Aurora",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (liteMode) cs.onSurfaceVariant else cs.onSurface
+                            color = cs.onSurface
                         )
                         Text(
-                            if (liteMode) "Otomatis mati saat Mode Ringan aktif" else "Matikan untuk hemat baterai",
+                            "Matikan untuk hemat baterai",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = if (liteMode) false else smoothAnimations,
+                        checked = smoothAnimations,
                         onCheckedChange = onSmoothAnimationsChange,
-                        enabled = !liteMode,
                         modifier = Modifier.testTag("settings_smooth_anim_switch")
                     )
                 }
@@ -446,9 +425,15 @@ internal fun ArabicFontDialog(
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Text(
                             text = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ",
-                            fontFamily = activeFont.fontFamily,
-                            fontSize = previewSizeSp.sp,
-                            lineHeight = (previewSizeSp * activeFont.lineHeightMultiplier).sp,
+                            style = TextStyle(
+                                fontFamily = activeFont.fontFamily,
+                                fontSize = previewSizeSp.sp,
+                                lineHeight = (previewSizeSp * activeFont.lineHeightMultiplier).sp,
+                                letterSpacing = 0.sp,
+                                textDirection = TextDirection.Rtl,
+                                fontFeatureSettings = "kern, liga, clig, mark, mkmk",
+                                platformStyle = PlatformTextStyle(includeFontPadding = true)
+                            ),
                             color = cs.onSurface,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()

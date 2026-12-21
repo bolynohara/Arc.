@@ -20,8 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.HarmoniViewModel
+import com.example.ui.theme.HarmoniTabTransition
 import com.example.ui.theme.LiquidGlassSegmentedTabs
-import com.example.ui.theme.LocalLiquidGlassConfig
 
 @Composable
 fun ToolsScreen(
@@ -29,9 +29,9 @@ fun ToolsScreen(
     contentPadding: PaddingValues
 ) {
     val subTab by viewModel.toolsSubTab.collectAsStateWithLifecycle()
-    val safeSubTab = subTab.coerceIn(0, 4)
+    val safeSubTab = subTab.coerceIn(0, 5)
     val cs = MaterialTheme.colorScheme
-    val tabs = listOf("Kalkulator", "Konversi", "Alat Teks", "DNS", "Share")
+    val tabs = listOf("Kalkulator", "Konversi", "Alat Teks", "DNS", "Share", "Download")
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isLandscape = maxWidth >= 560.dp
@@ -82,23 +82,18 @@ fun ToolsScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            if (LocalLiquidGlassConfig.current.liteMode) {
-                when (safeSubTab) {
+            HarmoniTabTransition(
+                targetIndex = safeSubTab,
+                label = "tools_content",
+                modifier = Modifier.weight(1f)
+            ) { index ->
+                when (index) {
                     0 -> CalculatorTab(viewModel, contentPadding.calculateBottomPadding())
                     1 -> UnitConverterTab(contentPadding.calculateBottomPadding())
                     2 -> TextToolsTab(contentPadding.calculateBottomPadding())
                     3 -> DnsDirectoryTab(contentPadding.calculateBottomPadding())
-                    else -> LocalShareTab(contentPadding.calculateBottomPadding())
-                }
-            } else {
-                AnimatedContent(targetState = safeSubTab, label = "tools_content") { index ->
-                    when (index) {
-                        0 -> CalculatorTab(viewModel, contentPadding.calculateBottomPadding())
-                        1 -> UnitConverterTab(contentPadding.calculateBottomPadding())
-                        2 -> TextToolsTab(contentPadding.calculateBottomPadding())
-                        3 -> DnsDirectoryTab(contentPadding.calculateBottomPadding())
-                        else -> LocalShareTab(contentPadding.calculateBottomPadding())
-                    }
+                    4 -> LocalShareTab(contentPadding.calculateBottomPadding())
+                    else -> MediaDownloaderTab(contentPadding.calculateBottomPadding())
                 }
             }
         }

@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 
 enum class TajwidRuleType(
     val shortName: String,
@@ -382,19 +381,20 @@ object TajwidEngine {
     }
 
     fun annotate(text: String, isDark: Boolean): AnnotatedString {
+        if (text.isEmpty()) return AnnotatedString("")
         val spans = detectSpans(text)
         return buildAnnotatedString {
             append(text)
+            var lastEnd = -1
             for ((range, rule) in spans) {
-                if (range.first >= 0 && range.last < text.length && range.first <= range.last) {
+                // Skip overlapping ranges so HarfBuzz Arabic shaping never collides
+                if (range.first > lastEnd && range.first >= 0 && range.last < text.length && range.first <= range.last) {
                     addStyle(
-                        style = SpanStyle(
-                            color = rule.color(isDark),
-                            fontWeight = FontWeight.Normal
-                        ),
+                        style = SpanStyle(color = rule.color(isDark)),
                         start = range.first,
                         end = range.last + 1
                     )
+                    lastEnd = range.last
                 }
             }
         }

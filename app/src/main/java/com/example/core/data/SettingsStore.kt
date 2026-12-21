@@ -82,8 +82,11 @@ data class UserSettings(
     val customUtcOffset: Double = 7.0,
     val prayerNotifs: Set<String> = setOf("Subuh", "Terbit", "Dzuhur", "Ashar", "Maghrib", "Isya"),
     val prayerReminderOffsets: Map<String, Int> = emptyMap(),
+    val prayerAlarmEnabled: Boolean = true,
+    val adzanSoundKey: String = "makkah",
     val quranFontSizeSp: Float = 26f,
     val quranFontKey: String = "lpmq_isep_misbah",
+    val quranReciterKey: String = "alafasy",
     val quranShowLatin: Boolean = true,
     val quranShowTranslation: Boolean = true,
     val quranReadingMode: Int = 0, // 0 = Per Ayat, 1 = Per Surah
@@ -130,8 +133,11 @@ class SettingsStore(private val context: Context) {
         val CUSTOM_UTC = doublePreferencesKey("custom_utc")
         val PRAYER_NOTIFS = stringPreferencesKey("prayer_notifs")
         val PRAYER_OFFSETS = stringPreferencesKey("prayer_offsets")
+        val PRAYER_ALARM_ENABLED = booleanPreferencesKey("prayer_alarm_enabled")
+        val ADZAN_SOUND_KEY = stringPreferencesKey("adzan_sound_key")
         val QURAN_FONT = floatPreferencesKey("quran_font")
         val QURAN_FONT_KEY = stringPreferencesKey("quran_font_key")
+        val QURAN_RECITER_KEY = stringPreferencesKey("quran_reciter_key")
         val QURAN_LATIN = booleanPreferencesKey("quran_latin")
         val QURAN_TRANS = booleanPreferencesKey("quran_trans")
         val QURAN_READING_MODE = intPreferencesKey("quran_reading_mode")
@@ -183,8 +189,11 @@ class SettingsStore(private val context: Context) {
             customUtcOffset = prefs[Keys.CUSTOM_UTC] ?: 7.0,
             prayerNotifs = notifSet,
             prayerReminderOffsets = decodePrayerOffsets(prefs[Keys.PRAYER_OFFSETS]),
+            prayerAlarmEnabled = prefs[Keys.PRAYER_ALARM_ENABLED] ?: true,
+            adzanSoundKey = prefs[Keys.ADZAN_SOUND_KEY] ?: "makkah",
             quranFontSizeSp = prefs[Keys.QURAN_FONT] ?: 26f,
             quranFontKey = prefs[Keys.QURAN_FONT_KEY] ?: "lpmq_isep_misbah",
+            quranReciterKey = prefs[Keys.QURAN_RECITER_KEY] ?: "alafasy",
             quranShowLatin = prefs[Keys.QURAN_LATIN] ?: true,
             quranShowTranslation = prefs[Keys.QURAN_TRANS] ?: true,
             quranReadingMode = prefs[Keys.QURAN_READING_MODE] ?: 0,
@@ -255,6 +264,18 @@ class SettingsStore(private val context: Context) {
             if (clamped <= 0) current.remove(prayerName) else current[prayerName] = clamped
             prefs[Keys.PRAYER_OFFSETS] = encodePrayerOffsets(current)
         }
+    }
+
+    suspend fun setPrayerAlarmEnabled(enabled: Boolean) {
+        context.harmoniDataStore.edit { it[Keys.PRAYER_ALARM_ENABLED] = enabled }
+    }
+
+    suspend fun setAdzanSoundKey(key: String) {
+        context.harmoniDataStore.edit { it[Keys.ADZAN_SOUND_KEY] = key }
+    }
+
+    suspend fun setQuranReciterKey(key: String) {
+        context.harmoniDataStore.edit { it[Keys.QURAN_RECITER_KEY] = key }
     }
 
     suspend fun setSelectedCity(cityId: String) {

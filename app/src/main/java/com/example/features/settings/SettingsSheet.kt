@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,9 +71,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.HarmoniViewModel
+import com.example.core.notifications.AdzanSoundOption
 import com.example.core.notifications.NotificationHelper
 import com.example.core.utils.PrayerTimeCalculator
 import com.example.features.finance.FinanceCsvHelper
+import com.example.features.ibadah.AdzanSoundPickerDialog
+import com.example.features.ibadah.QuranReciter
+import com.example.features.ibadah.QuranReciterPickerDialog
 import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.LiquidGlassBadge
@@ -107,10 +112,18 @@ fun SettingsSheet(
     var showCustomColorDialog by remember { mutableStateOf(false) }
     var showGlassDialog by remember { mutableStateOf(false) }
     var showArabicFontDialog by remember { mutableStateOf(false) }
+    var showReciterDialog by remember { mutableStateOf(false) }
+    var showAdzanDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
 
     val activeFont = remember(settings.quranFontKey) {
         QuranFontOption.fromKey(settings.quranFontKey)
+    }
+    val activeReciter = remember(settings.quranReciterKey) {
+        QuranReciter.fromKey(settings.quranReciterKey)
+    }
+    val activeAdzan = remember(settings.adzanSoundKey) {
+        AdzanSoundOption.fromKey(settings.adzanSoundKey)
     }
     val totalRecords = agenda.size + tasks.size + notes.size + journals.size + finances.size + savings.size
     val city = remember(
@@ -346,6 +359,14 @@ fun SettingsSheet(
                     onClick = { showArabicFontDialog = true }
                 )
                 SettingsDivider()
+                SettingsRowItem(
+                    icon = Icons.Rounded.VolumeUp,
+                    title = "Suara Qari Al-Qur'an",
+                    subtitle = activeReciter.displayName,
+                    tag = "settings_quran_reciter_row",
+                    onClick = { showReciterDialog = true }
+                )
+                SettingsDivider()
                 SettingsSwitchRow(
                     icon = Icons.Rounded.MenuBook,
                     title = "Tampilkan Latin",
@@ -387,6 +408,14 @@ fun SettingsSheet(
                             viewModel.setNotifGlobalEnabled(enabled)
                         }
                     }
+                )
+                SettingsDivider()
+                SettingsRowItem(
+                    icon = Icons.Rounded.VolumeUp,
+                    title = "Alarm & Suara Adzan",
+                    subtitle = if (settings.prayerAlarmEnabled) activeAdzan.label else "Nonaktif • Hanya notifikasi",
+                    tag = "settings_adzan_sound_row",
+                    onClick = { showAdzanDialog = true }
                 )
                 SettingsDivider()
                 SettingsRowItem(
@@ -504,10 +533,8 @@ fun SettingsSheet(
         GlassEffectDialog(
             glassIntensity = settings.glassIntensity,
             smoothAnimations = settings.smoothAnimations,
-            liteMode = settings.liteMode,
             onGlassIntensityChange = { viewModel.setGlassIntensity(it) },
             onSmoothAnimationsChange = { viewModel.setSmoothAnimations(it) },
-            onLiteModeChange = { viewModel.setLiteMode(it) },
             onDismiss = { showGlassDialog = false }
         )
     }
@@ -521,6 +548,24 @@ fun SettingsSheet(
                 viewModel.setQuranPrefs(size, settings.quranShowLatin, settings.quranShowTranslation)
             },
             onDismiss = { showArabicFontDialog = false }
+        )
+    }
+
+    if (showReciterDialog) {
+        QuranReciterPickerDialog(
+            selectedKey = settings.quranReciterKey,
+            onSelectReciter = { viewModel.setQuranReciterKey(it) },
+            onDismiss = { showReciterDialog = false }
+        )
+    }
+
+    if (showAdzanDialog) {
+        AdzanSoundPickerDialog(
+            alarmEnabled = settings.prayerAlarmEnabled,
+            selectedKey = settings.adzanSoundKey,
+            onAlarmEnabledChange = { viewModel.setPrayerAlarmEnabled(it) },
+            onSelectSound = { viewModel.setAdzanSoundKey(it) },
+            onDismiss = { showAdzanDialog = false }
         )
     }
 

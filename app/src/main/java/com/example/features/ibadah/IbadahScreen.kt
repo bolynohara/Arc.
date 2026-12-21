@@ -58,7 +58,11 @@ import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,6 +86,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -103,6 +108,8 @@ import androidx.core.content.ContextCompat
 import com.example.core.utils.DeviceLocationHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -116,6 +123,8 @@ import com.example.HarmoniViewModel
 import com.example.core.utils.Formatters
 import com.example.core.utils.HijriCalendar
 import com.example.core.utils.PrayerTimeCalculator
+import com.example.core.notifications.AdzanSoundOption
+import com.example.ui.theme.HarmoniTabTransition
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LpmqIsepMisbahFontFamily
@@ -191,23 +200,17 @@ fun IbadahScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            if (LocalLiquidGlassConfig.current.liteMode) {
-                when (subTab) {
+            HarmoniTabTransition(
+                targetIndex = subTab,
+                label = "ibadah_content",
+                modifier = Modifier.weight(1f)
+            ) { index ->
+                when (index) {
                     0 -> QuranSection(viewModel, contentPadding.calculateBottomPadding())
                     1 -> PrayerScheduleSection(viewModel, contentPadding.calculateBottomPadding())
                     2 -> DoaWiridSection(viewModel, contentPadding.calculateBottomPadding())
                     3 -> MaulidSection(viewModel, contentPadding.calculateBottomPadding())
                     else -> TajwidMakhrajSection(contentPadding.calculateBottomPadding())
-                }
-            } else {
-                AnimatedContent(targetState = subTab, label = "ibadah_content") { index ->
-                    when (index) {
-                        0 -> QuranSection(viewModel, contentPadding.calculateBottomPadding())
-                        1 -> PrayerScheduleSection(viewModel, contentPadding.calculateBottomPadding())
-                        2 -> DoaWiridSection(viewModel, contentPadding.calculateBottomPadding())
-                        3 -> MaulidSection(viewModel, contentPadding.calculateBottomPadding())
-                        else -> TajwidMakhrajSection(contentPadding.calculateBottomPadding())
-                    }
                 }
             }
         }
@@ -262,9 +265,35 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
         var loadError by remember(surah.number) { mutableStateOf<String?>(null) }
         var reloadTick by remember(surah.number) { mutableIntStateOf(0) }
         var showQuranSettingsSheet by remember { mutableStateOf(false) }
+        var showReciterDialog by remember { mutableStateOf(false) }
         var selectedAyahForTajwid by remember(surah.number) { mutableStateOf<Ayah?>(null) }
         val readingMode = settings.quranReadingMode
         val isDark = LocalLiquidGlassConfig.current.isDark
+        val activeReciter = remember(settings.quranReciterKey) { QuranReciter.fromKey(settings.quranReciterKey) }
+        val audioState by QuranAudioPlayer.state.collectAsStateWithLifecycle()
+        val isThisSurahPlaying = audioState.surahNumber == surah.number && (audioState.isPlaying || audioState.isLoading)
+
+        DisposableEffect(surah.number) {
+            onDispose {
+                if (QuranAudioPlayer.state.value.surahNumber == surah.number) {
+                    QuranAudioPlayer.stop()
+                }
+            }
+        }
+
+        LaunchedEffect(audioState.errorMessage) {
+            audioState.errorMessage?.let { msg ->
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        if (showReciterDialog) {
+            QuranReciterPickerDialog(
+                selectedKey = settings.quranReciterKey,
+                onSelectReciter = { key -> viewModel.setQuranReciterKey(key) },
+                onDismiss = { showReciterDialog = false }
+            )
+        }
 
         if (selectedAyahForTajwid != null) {
             AyahTajwidMakhrajSheet(
@@ -341,6 +370,29 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
 
         val prevSurah = remember(surah.number) { QuranData.surahs.getOrNull(surah.number - 2) }
         val nextSurah = remember(surah.number) { QuranData.surahs.getOrNull(surah.number) }
+        val quranArabicStyle = remember(activeFont, arabicFontSize) {
+            TextStyle(
+                fontFamily = activeFont.fontFamily,
+                fontSize = arabicFontSize.sp,
+                lineHeight = (arabicFontSize * activeFont.lineHeightMultiplier).sp,
+                letterSpacing = 0.sp,
+                textDirection = TextDirection.Rtl,
+                fontFeatureSettings = "kern, liga, clig, mark, mkmk",
+                platformStyle = PlatformTextStyle(includeFontPadding = true)
+            )
+        }
+        val mushafFullText = remember(displayedAyat) {
+            displayedAyat.joinToString(separator = " ") { ayah ->
+                "${ayah.arabic.trim()} ﴿${toArabicIndicDigits(ayah.number)}﴾"
+            }
+        }
+        val mushafChunks = remember(displayedAyat) {
+            displayedAyat.chunked(5).mapIndexed { idx, chunk ->
+                idx to chunk.joinToString(separator = " ") { ayah ->
+                    "${ayah.arabic.trim()} ﴿${toArabicIndicDigits(ayah.number)}﴾"
+                }
+            }
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -360,9 +412,10 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                             Text(
                                 text = surah.arabicName,
-                                fontFamily = activeFont.fontFamily,
-                                fontSize = (26f + activeFont.sizeOffsetSp).sp,
-                                lineHeight = ((26f + activeFont.sizeOffsetSp) * 1.6f).sp,
+                                style = quranArabicStyle.copy(
+                                    fontSize = (26f + activeFont.sizeOffsetSp).sp,
+                                    lineHeight = ((26f + activeFont.sizeOffsetSp) * 1.7f).sp
+                                ),
                                 color = cs.primary
                             )
                             Text(
@@ -409,6 +462,129 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                         onSelect = { viewModel.setQuranReadingMode(it) },
                         tagPrefix = "quran_mode"
                     )
+                    Spacer(Modifier.height(10.dp))
+                    // Audio Murottal & Qari Selector Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(cs.primary.copy(alpha = 0.09f))
+                            .border(1.dp, cs.primary.copy(alpha = 0.24f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showReciterDialog = true }
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .testTag("quran_reciter_picker_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.VolumeUp,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (isThisSurahPlaying && audioState.ayahNumber != null) {
+                                        "Memutar Ayat ${audioState.ayahNumber}/${surah.ayahCount}"
+                                    } else {
+                                        "Qari Murottal"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = activeReciter.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isThisSurahPlaying && audioState.ayahNumber != null) {
+                            val curAyah = audioState.ayahNumber!!
+                            IconButton(
+                                onClick = {
+                                    if (curAyah > 1) {
+                                        QuranAudioPlayer.playAyah(
+                                            context, surah.number, curAyah - 1, surah.ayahCount, activeReciter, autoAdvance = true
+                                        )
+                                    }
+                                },
+                                enabled = curAyah > 1
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Ayat sebelumnya", tint = if (curAyah > 1) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f))
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                if (isThisSurahPlaying) {
+                                    QuranAudioPlayer.stop()
+                                } else {
+                                    QuranAudioPlayer.playAyah(
+                                        context = context,
+                                        surahNumber = surah.number,
+                                        ayahNumber = 1,
+                                        totalAyat = surah.ayahCount,
+                                        reciter = activeReciter,
+                                        autoAdvance = true
+                                    )
+                                }
+                            },
+                            shape = CircleShape,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("quran_play_surah_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier.size(38.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isThisSurahPlaying && audioState.isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = cs.onPrimary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isThisSurahPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isThisSurahPlaying) "Hentikan murottal" else "Putar surah",
+                                        tint = cs.onPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (isThisSurahPlaying && audioState.ayahNumber != null) {
+                            val curAyah = audioState.ayahNumber!!
+                            IconButton(
+                                onClick = {
+                                    if (curAyah < surah.ayahCount) {
+                                        QuranAudioPlayer.playAyah(
+                                            context, surah.number, curAyah + 1, surah.ayahCount, activeReciter, autoAdvance = true
+                                        )
+                                    }
+                                },
+                                enabled = curAyah < surah.ayahCount
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Ayat berikutnya", tint = if (curAyah < surah.ayahCount) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f))
+                            }
+                        }
+                    }
                     if (settings.quranShowTajwid) {
                         Spacer(Modifier.height(10.dp))
                         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
@@ -516,11 +692,9 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                     item {
                         Text(
                             text = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ",
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = activeFont.fontFamily,
+                            style = quranArabicStyle.copy(
                                 fontSize = (arabicFontSize - 1f).coerceAtLeast(16f).sp,
-                                lineHeight = ((arabicFontSize - 1f).coerceAtLeast(16f) * activeFont.lineHeightMultiplier).sp,
-                                textDirection = TextDirection.Rtl
+                                lineHeight = ((arabicFontSize - 1f).coerceAtLeast(16f) * activeFont.lineHeightMultiplier).sp
                             ),
                             color = cs.primary,
                             textAlign = TextAlign.Center,
@@ -531,18 +705,14 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                     }
                 }
                 if (readingMode == 1) {
-                    // Mode Per Surah (Mushaf continuous RTL flow with ornate ayah markers)
-                    item(key = "surah_mushaf_${surah.number}") {
-                        val mushafText = remember(displayedAyat) {
-                            displayedAyat.joinToString(separator = " ") { ayah ->
-                                "${ayah.arabic.trim()} ﴿${toArabicIndicDigits(ayah.number)}﴾"
-                            }
-                        }
+                    // Mode Per Surah: chunked into 5-ayah Mushaf blocks so long surahs (e.g. Al-Baqarah)
+                    // render instantaneously without ANR, OOM, or MultiParagraph freezes.
+                    item(key = "surah_mushaf_header_${surah.number}") {
                         LiquidGlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("quran_mushaf_card"),
-                            padding = 18.dp
+                            padding = 14.dp
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -567,7 +737,7 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                                 IconButton(
                                     onClick = {
                                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cb.setPrimaryClip(ClipData.newPlainText(surah.name, "${surah.name}\n\n$mushafText"))
+                                        cb.setPrimaryClip(ClipData.newPlainText(surah.name, "${surah.name}\n\n$mushafFullText"))
                                         Toast.makeText(context, "Surah ${surah.name} disalin", Toast.LENGTH_SHORT).show()
                                     }
                                 ) {
@@ -579,29 +749,34 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(14.dp))
+                        }
+                    }
+                    items(
+                        items = mushafChunks,
+                        key = { (idx, _) -> "surah_mushaf_chunk_${surah.number}_$idx" }
+                    ) { (_, chunkText) ->
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            padding = 16.dp
+                        ) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                 if (settings.quranShowTajwid) {
-                                    val annotatedMushaf = remember(mushafText, isDark) {
-                                        TajwidEngine.annotate(mushafText, isDark)
+                                    val annotatedChunk = remember(chunkText, isDark) {
+                                        TajwidEngine.annotate(chunkText, isDark)
                                     }
                                     Text(
-                                        text = annotatedMushaf,
-                                        fontFamily = activeFont.fontFamily,
-                                        fontSize = arabicFontSize.sp,
-                                        lineHeight = (arabicFontSize * activeFont.lineHeightMultiplier).sp,
+                                        text = annotatedChunk,
+                                        style = quranArabicStyle,
                                         color = cs.onSurface,
-                                        textAlign = TextAlign.Justify,
+                                        textAlign = TextAlign.Right,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 } else {
                                     Text(
-                                        text = mushafText,
-                                        fontFamily = activeFont.fontFamily,
-                                        fontSize = arabicFontSize.sp,
-                                        lineHeight = (arabicFontSize * activeFont.lineHeightMultiplier).sp,
+                                        text = chunkText,
+                                        style = quranArabicStyle,
                                         color = cs.onSurface,
-                                        textAlign = TextAlign.Justify,
+                                        textAlign = TextAlign.Right,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -653,7 +828,14 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                 } else {
                     // Mode Per Ayat (clean structured card per ayah)
                     items(displayedAyat, key = { "${surah.number}_${it.number}" }) { ayah ->
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+                        val isAyahPlaying = audioState.surahNumber == surah.number &&
+                            audioState.ayahNumber == ayah.number &&
+                            (audioState.isPlaying || audioState.isLoading)
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            tintColor = if (isAyahPlaying) cs.primary.copy(alpha = 0.14f) else null,
+                            padding = 16.dp
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -667,27 +849,52 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(CircleShape)
-                                            .background(cs.primary.copy(alpha = 0.14f)),
+                                            .background(if (isAyahPlaying) cs.primary else cs.primary.copy(alpha = 0.14f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = "${ayah.number}",
                                             fontFamily = InterFontFamily,
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = cs.primary,
+                                            color = if (isAyahPlaying) cs.onPrimary else cs.primary,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Text(
-                                        text = "Ayat ${ayah.number}",
+                                        text = if (isAyahPlaying) "Memutar..." else "Ayat ${ayah.number}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = cs.onSurfaceVariant
+                                        color = if (isAyahPlaying) cs.primary else cs.onSurfaceVariant,
+                                        fontWeight = if (isAyahPlaying) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    IconButton(
+                                        onClick = {
+                                            QuranAudioPlayer.toggleAyah(
+                                                context = context,
+                                                surahNumber = surah.number,
+                                                ayahNumber = ayah.number,
+                                                totalAyat = surah.ayahCount,
+                                                reciter = activeReciter,
+                                                autoAdvance = true
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("ayah_play_btn_${ayah.number}")
+                                    ) {
+                                        if (isAyahPlaying && audioState.isLoading) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(
+                                                imageVector = if (isAyahPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                contentDescription = if (isAyahPlaying) "Hentikan ayat ${ayah.number}" else "Putar ayat ${ayah.number}",
+                                                tint = if (isAyahPlaying) cs.error else cs.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                     Surface(
                                         onClick = { selectedAyahForTajwid = ayah },
                                         shape = RoundedCornerShape(12.dp),
@@ -708,7 +915,7 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                                                 modifier = Modifier.size(15.dp)
                                             )
                                             Text(
-                                                text = "Tajwid & Makhraj",
+                                                text = "Tajwid",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (settings.quranShowTajwid) cs.primary else cs.onSurfaceVariant,
@@ -740,16 +947,14 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                             }
                             Spacer(Modifier.height(12.dp))
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                val ayahDisplay = "${ayah.arabic} ﴿${toArabicIndicDigits(ayah.number)}﴾"
+                                val ayahDisplay = "${ayah.arabic.trim()} ﴿${toArabicIndicDigits(ayah.number)}﴾"
                                 if (settings.quranShowTajwid) {
                                     val annotatedAyah = remember(ayahDisplay, isDark) {
                                         TajwidEngine.annotate(ayahDisplay, isDark)
                                     }
                                     Text(
                                         text = annotatedAyah,
-                                        fontFamily = activeFont.fontFamily,
-                                        fontSize = arabicFontSize.sp,
-                                        lineHeight = (arabicFontSize * activeFont.lineHeightMultiplier).sp,
+                                        style = quranArabicStyle,
                                         color = cs.onSurface,
                                         textAlign = TextAlign.Right,
                                         modifier = Modifier.fillMaxWidth()
@@ -757,9 +962,7 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
                                 } else {
                                     Text(
                                         text = ayahDisplay,
-                                        fontFamily = activeFont.fontFamily,
-                                        fontSize = arabicFontSize.sp,
-                                        lineHeight = (arabicFontSize * activeFont.lineHeightMultiplier).sp,
+                                        style = quranArabicStyle,
                                         color = cs.onSurface,
                                         textAlign = TextAlign.Right,
                                         modifier = Modifier.fillMaxWidth()
@@ -1276,7 +1479,19 @@ private fun PrayerScheduleSection(viewModel: HarmoniViewModel, bottomPadding: an
     val cs = MaterialTheme.colorScheme
     var isLocating by remember { mutableStateOf(false) }
     var showEditRegionDialog by remember { mutableStateOf(false) }
+    var showAdzanPicker by remember { mutableStateOf(false) }
     var reminderTargetPrayer by remember { mutableStateOf<String?>(null) }
+    val activeAdzan = remember(settings.adzanSoundKey) { AdzanSoundOption.fromKey(settings.adzanSoundKey) }
+
+    if (showAdzanPicker) {
+        AdzanSoundPickerDialog(
+            alarmEnabled = settings.prayerAlarmEnabled,
+            selectedKey = settings.adzanSoundKey,
+            onAlarmEnabledChange = { viewModel.setPrayerAlarmEnabled(it) },
+            onSelectSound = { key -> viewModel.setAdzanSoundKey(key) },
+            onDismiss = { showAdzanPicker = false }
+        )
+    }
 
     val now = remember { Calendar.getInstance() }
     val city = remember(
@@ -1755,6 +1970,58 @@ private fun PrayerScheduleSection(viewModel: HarmoniViewModel, bottomPadding: an
                             color = cs.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        // Automatic Prayer Alarm & Adzan Sound Card
+        item {
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("prayer_adzan_card"),
+                onClick = { showAdzanPicker = true },
+                padding = 14.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background((if (settings.prayerAlarmEnabled) IncomeEmerald else cs.primary).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = if (settings.prayerAlarmEnabled) IncomeEmerald else cs.primary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Alarm & Suara Adzan",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface
+                        )
+                        Text(
+                            text = if (settings.prayerAlarmEnabled) activeAdzan.label else "Nonaktif • Hanya notifikasi",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(
+                        checked = settings.prayerAlarmEnabled,
+                        onCheckedChange = { viewModel.setPrayerAlarmEnabled(it) },
+                        modifier = Modifier.testTag("prayer_adzan_switch")
+                    )
                 }
             }
         }

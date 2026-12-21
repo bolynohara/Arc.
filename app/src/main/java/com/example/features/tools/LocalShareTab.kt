@@ -151,7 +151,7 @@ fun LocalShareTab(bottomPadding: Dp) {
                             )
                             LiquidGlassBadge(
                                 text = if (isRunning) "Aktif" else "Siaga",
-                                color = if (isRunning) IncomeEmerald else cs.outline
+                                color = if (isRunning) IncomeEmerald else cs.onSurfaceVariant
                             )
                         }
                         Text(
@@ -334,6 +334,7 @@ fun LocalShareTab(bottomPadding: Dp) {
                                     text = file.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -379,6 +380,7 @@ fun LocalShareTab(bottomPadding: Dp) {
                                 text = incoming.name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

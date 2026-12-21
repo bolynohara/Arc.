@@ -1,5 +1,7 @@
 package com.example.features.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,9 +29,11 @@ import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.NightsStay
@@ -56,6 +60,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -117,11 +123,13 @@ fun HomeScreen(
     var showEditNameDialog by remember { mutableStateOf(false) }
     var draftUserName by remember { mutableStateOf("") }
 
+    // Refresh screen-level summaries once per 30s; the live HH:mm:ss clock ticks inside HomeClockHeroCard
+    // so only the clock digits recompose every second instead of the whole LazyColumn.
     var now by remember { mutableStateOf(Calendar.getInstance()) }
     LaunchedEffect(Unit) {
         while (true) {
+            delay(30_000L)
             now = Calendar.getInstance()
-            delay(1000L)
         }
     }
 
@@ -188,7 +196,8 @@ fun HomeScreen(
             QuickModuleItem("Konversi", "32 Kategori", Icons.Rounded.SwapHoriz, Color(0xFF0EA5E9), MainTab.TOOLS, 1),
             QuickModuleItem("Alat Teks", "Shortlink & QR", Icons.Rounded.TextFields, Color(0xFF7C3AED), MainTab.TOOLS, 2),
             QuickModuleItem("Daftar DNS", "AdBlock & Cepat", Icons.Rounded.Dns, Color(0xFF06B6D4), MainTab.TOOLS, 3),
-            QuickModuleItem("Share File", "LAN Lintas OS", Icons.Rounded.Wifi, Color(0xFF10B981), MainTab.TOOLS, 4)
+            QuickModuleItem("Share File", "LAN Lintas OS", Icons.Rounded.Wifi, Color(0xFF10B981), MainTab.TOOLS, 4),
+            QuickModuleItem("Downloader", "TikTok & IG", Icons.Rounded.Download, Color(0xFFE11D48), MainTab.TOOLS, 5)
         )
     }
 
@@ -294,125 +303,19 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    LiquidGlassCard(
+                    HomeClockHeroCard(
                         modifier = Modifier
                             .weight(1.35f)
                             .testTag("home_prayer_hero_card"),
-                        padding = 0.dp,
-                        onClick = { viewModel.navigateTo(MainTab.IBADAH, 1) }
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_glass_aurora_1797681868112),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .alpha(if (isDark) 0.42f else 0.32f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .background(
-                                        if (isDark) cs.surface.copy(alpha = 0.70f)
-                                        else Color.White.copy(alpha = 0.56f)
-                                    )
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = Formatters.clockTimeWithSec(now),
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 28.sp,
-                                            color = cs.onSurface
-                                        )
-                                        Text(
-                                            text = Formatters.fullIndonesianDate(now),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = cs.onSurface.copy(alpha = 0.85f)
-                                        )
-                                        Text(
-                                            text = "${hijri.formatted} • ${jawa.weton}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = cs.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "Solat Berikutnya",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = cs.onSurface.copy(alpha = 0.78f)
-                                        )
-                                        Text(
-                                            text = nextPrayer.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = cs.onSurface,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = nextPrayer.formatted,
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = cs.primary
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isDark) Color.Black.copy(alpha = 0.28f)
-                                            else Color.White.copy(alpha = 0.62f)
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Mosque,
-                                            contentDescription = null,
-                                            tint = cs.primary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Text(
-                                            text = "${city.fullRegionLabel} • ${Formatters.countdownText(minutesLeft)}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = cs.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Jadwal",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        compact = true,
+                        hijriLabel = hijri.formatted,
+                        wetonLabel = jawa.weton,
+                        nextPrayerName = nextPrayer.name,
+                        nextPrayerTime = nextPrayer.formatted,
+                        cityLabel = city.fullRegionLabel,
+                        countdownLabel = Formatters.countdownText(minutesLeft),
+                        onOpenSchedule = { viewModel.navigateTo(MainTab.IBADAH, 1) }
+                    )
 
                     Column(
                         modifier = Modifier.weight(1f),
@@ -464,129 +367,21 @@ fun HomeScreen(
                 }
             }
         } else {
-        // Liquid Glass Hero Banner: Clock + Date + Next Prayer
+        // Makkah & Madinah Rotating Hero Banner: Clock + Date + Next Prayer
         item {
-            LiquidGlassCard(
+            HomeClockHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_prayer_hero_card"),
-                padding = 0.dp,
-                onClick = { viewModel.navigateTo(MainTab.IBADAH, 1) }
-            ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_glass_aurora_1797681868112),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .matchParentSize()
-                            .alpha(if (isDark) 0.42f else 0.32f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                if (isDark) cs.surface.copy(alpha = 0.70f)
-                                else Color.White.copy(alpha = 0.56f)
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column {
-                                Text(
-                                    text = Formatters.clockTimeWithSec(now),
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 32.sp,
-                                    color = cs.onSurface
-                                )
-                                Text(
-                                    text = Formatters.fullIndonesianDate(now),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = cs.onSurface.copy(alpha = 0.85f)
-                                )
-                                Text(
-                                    text = "${hijri.formatted} • ${jawa.weton}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = cs.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "Solat Berikutnya",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = cs.onSurface.copy(alpha = 0.78f)
-                                )
-                                Text(
-                                    text = nextPrayer.name,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = cs.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = nextPrayer.formatted,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.primary
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isDark) Color.Black.copy(alpha = 0.28f)
-                                    else Color.White.copy(alpha = 0.62f)
-                                )
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Mosque,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "${city.fullRegionLabel} • ${Formatters.countdownText(minutesLeft)}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Lihat Jadwal",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
+                compact = false,
+                hijriLabel = hijri.formatted,
+                wetonLabel = jawa.weton,
+                nextPrayerName = nextPrayer.name,
+                nextPrayerTime = nextPrayer.formatted,
+                cityLabel = city.fullRegionLabel,
+                countdownLabel = Formatters.countdownText(minutesLeft),
+                onOpenSchedule = { viewModel.navigateTo(MainTab.IBADAH, 1) }
+            )
         }
 
         // Quick Status Summary Row
@@ -945,4 +740,249 @@ private fun RamadhanCountdownHomeCard(
         )
     }
 }
+
+private data class HaramainBackdrop(
+    val resId: Int,
+    val caption: String
+)
+
+private val haramainBackdrops = listOf(
+    HaramainBackdrop(R.drawable.img_makkah_haram_1797836774055, "Makkah Al-Mukarramah"),
+    HaramainBackdrop(R.drawable.img_madinah_nabawi_1797836775123, "Madinah Al-Munawwarah"),
+    HaramainBackdrop(R.drawable.img_makkah_dawn_1797836773882, "Masjidil Haram • Fajar")
+)
+
+/**
+ * Isolated hero clock card with rotating Makkah & Madinah photography (cycles every 3 minutes)
+ * and a localized 1-second clock tick so the rest of HomeScreen never recomposes unnecessarily.
+ */
+@Composable
+private fun HomeClockHeroCard(
+    modifier: Modifier = Modifier,
+    compact: Boolean,
+    hijriLabel: String,
+    wetonLabel: String,
+    nextPrayerName: String,
+    nextPrayerTime: String,
+    cityLabel: String,
+    countdownLabel: String,
+    onOpenSchedule: () -> Unit
+) {
+    val config = LocalLiquidGlassConfig.current
+    val smooth = !config.liteMode && config.smoothAnimations
+
+    var clockNow by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockNow = Calendar.getInstance()
+            delay(1000L)
+        }
+    }
+
+    var photoIndex by remember { mutableIntStateOf((System.currentTimeMillis() / 180_000L).toInt().mod(haramainBackdrops.size)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(180_000L)
+            photoIndex = (photoIndex + 1) % haramainBackdrops.size
+        }
+    }
+
+    val currentBackdrop = haramainBackdrops[photoIndex]
+
+    LiquidGlassCard(
+        modifier = modifier,
+        padding = 0.dp,
+        onClick = onOpenSchedule
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (smooth) {
+                Crossfade(
+                    targetState = currentBackdrop.resId,
+                    animationSpec = tween(durationMillis = 1200),
+                    modifier = Modifier.matchParentSize(),
+                    label = "haramain_photo_crossfade"
+                ) { resId ->
+                    Image(
+                        painter = painterResource(id = resId),
+                        contentDescription = currentBackdrop.caption,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                Image(
+                    painter = painterResource(id = currentBackdrop.resId),
+                    contentDescription = currentBackdrop.caption,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+
+            // High-contrast scrim so white clock text stays crisp on every photo and theme
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0x9906121C),
+                                Color(0x7306121C),
+                                Color(0xC206121C)
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(if (compact) 16.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
+            ) {
+                // Top row: city caption badge + tappable dot switcher
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(Color.Black.copy(alpha = 0.34f))
+                            .clickable { photoIndex = (photoIndex + 1) % haramainBackdrops.size }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("home_haramain_caption"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = "Ganti foto kota",
+                            tint = Color(0xFFFDE68A),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = currentBackdrop.caption,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        haramainBackdrops.indices.forEach { idx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(
+                                        width = if (idx == photoIndex) 14.dp else 6.dp,
+                                        height = 6.dp
+                                    )
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (idx == photoIndex) Color(0xFFFDE68A)
+                                        else Color.White.copy(alpha = 0.45f)
+                                    )
+                                    .clickable { photoIndex = idx }
+                            )
+                        }
+                    }
+                }
+
+                // Main clock & next prayer row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = Formatters.clockTimeWithSec(clockNow),
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (compact) 28.sp else 33.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = Formatters.fullIndonesianDate(clockNow),
+                            style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.90f)
+                        )
+                        Text(
+                            text = "$hijriLabel • $wetonLabel",
+                            style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFFDE68A),
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Solat Berikutnya",
+                            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.80f)
+                        )
+                        Text(
+                            text = nextPrayerName,
+                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = nextPrayerTime,
+                            fontFamily = InterFontFamily,
+                            fontSize = if (compact) 18.sp else 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF6EE7B7)
+                        )
+                    }
+                }
+
+                // Bottom frosted location & countdown strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
+                        .background(Color.Black.copy(alpha = 0.38f))
+                        .padding(
+                            horizontal = if (compact) 10.dp else 12.dp,
+                            vertical = if (compact) 7.dp else 9.dp
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Mosque,
+                            contentDescription = null,
+                            tint = Color(0xFF6EE7B7),
+                            modifier = Modifier.size(if (compact) 15.dp else 16.dp)
+                        )
+                        Text(
+                            text = "$cityLabel • $countdownLabel",
+                            style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (compact) "Jadwal" else "Lihat Jadwal",
+                        style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFFDE68A),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
 

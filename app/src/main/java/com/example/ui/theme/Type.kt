@@ -28,7 +28,7 @@ enum class QuranFontOption(
     val lineHeightMultiplier: Float,
     val sizeOffsetSp: Float = 0f
 ) {
-    LPMQ_ISEP_MISBAH("lpmq_isep_misbah", "LPMQ IsepMisbah", LpmqIsepMisbahFontFamily, 2.0f, 0f);
+    LPMQ_ISEP_MISBAH("lpmq_isep_misbah", "LPMQ IsepMisbah", LpmqIsepMisbahFontFamily, 2.3f, 0f);
 
     companion object {
         fun fromKey(key: String?): QuranFontOption {

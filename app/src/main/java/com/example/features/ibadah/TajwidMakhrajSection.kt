@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.HarmoniTabTransition
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LiquidGlassBadge
 import com.example.ui.theme.LiquidGlassCard
@@ -88,19 +89,15 @@ fun TajwidMakhrajSection(bottomPadding: Dp) {
             tagPrefix = "tajwid_inner_tab"
         )
         Spacer(Modifier.height(10.dp))
-        if (LocalLiquidGlassConfig.current.liteMode) {
-            when (innerTab) {
+        HarmoniTabTransition(
+            targetIndex = innerTab,
+            label = "tajwid_inner_content",
+            modifier = Modifier.weight(1f)
+        ) { tab ->
+            when (tab) {
                 0 -> TajwidRulesTab(bottomPadding)
                 1 -> MakhrajHurufTab(bottomPadding)
                 else -> SifatHurufTab(bottomPadding)
-            }
-        } else {
-            AnimatedContent(targetState = innerTab, label = "tajwid_inner_content") { tab ->
-                when (tab) {
-                    0 -> TajwidRulesTab(bottomPadding)
-                    1 -> MakhrajHurufTab(bottomPadding)
-                    else -> SifatHurufTab(bottomPadding)
-                }
             }
         }
     }
@@ -430,19 +427,21 @@ private fun MakhrajHurufTab(bottomPadding: Dp) {
                     text = "Sifat Huruf: ${selectedLetter.sifat}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = gColor
+                    color = cs.onSurface
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Tips Pelafalan: ${selectedLetter.tip}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant
+                    color = cs.onSurface.copy(alpha = 0.88f)
                 )
                 Spacer(Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = cs.surface.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth()
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, cs.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                 ) {
                     Row(
                         modifier = Modifier
@@ -456,7 +455,8 @@ private fun MakhrajHurufTab(bottomPadding: Dp) {
                             Text(
                                 text = selectedLetter.exampleLatin,
                                 style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
-                                color = gColor
+                                fontWeight = FontWeight.Medium,
+                                color = cs.onSurface
                             )
                         }
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -464,7 +464,7 @@ private fun MakhrajHurufTab(bottomPadding: Dp) {
                                 text = selectedLetter.exampleArabic,
                                 fontFamily = LpmqIsepMisbahFontFamily,
                                 fontSize = 22.sp,
-                                color = cs.onSurface
+                                color = gColor
                             )
                         }
                     }
@@ -1044,8 +1044,10 @@ fun AyahTajwidMakhrajSheet(
                 val lColor = if (isDark) letter.group.colorDark else letter.group.colorLight
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = lColor.copy(alpha = if (isDark) 0.14f else 0.08f),
-                    modifier = Modifier.fillMaxWidth()
+                    color = cs.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, lColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
@@ -1071,7 +1073,8 @@ fun AyahTajwidMakhrajSheet(
                         Text(
                             text = "Sifat: ${letter.sifat}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = lColor
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onSurface.copy(alpha = 0.88f)
                         )
                         Text(
                             text = letter.tip,

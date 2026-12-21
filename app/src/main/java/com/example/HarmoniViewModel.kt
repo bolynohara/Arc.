@@ -129,7 +129,23 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
     }
     fun setNotifGlobalEnabled(enabled: Boolean) = viewModelScope.launch {
         settingsStore.setNotifGlobalEnabled(enabled)
-        if (enabled) scheduleTodayPrayerAlarms(settings.value)
+        if (enabled) scheduleTodayPrayerAlarms(settings.value.copy(notifGlobalEnabled = true))
+    }
+
+    fun setPrayerAlarmEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.setPrayerAlarmEnabled(enabled)
+        val updated = settings.value.copy(prayerAlarmEnabled = enabled)
+        if (updated.notifGlobalEnabled) scheduleTodayPrayerAlarms(updated)
+    }
+
+    fun setAdzanSoundKey(key: String) = viewModelScope.launch {
+        settingsStore.setAdzanSoundKey(key)
+        val updated = settings.value.copy(adzanSoundKey = key)
+        if (updated.notifGlobalEnabled) scheduleTodayPrayerAlarms(updated)
+    }
+
+    fun setQuranReciterKey(key: String) = viewModelScope.launch {
+        settingsStore.setQuranReciterKey(key)
     }
 
     fun setSelectedCity(cityId: String) = viewModelScope.launch {
@@ -283,6 +299,7 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
                     cal.add(Calendar.DAY_OF_YEAR, 1)
                 }
                 val isTerbit = entry.name.equals("Terbit", ignoreCase = true)
+                val useAdzan = !isTerbit && currentSettings.prayerAlarmEnabled
                 NotificationHelper.scheduleReminder(
                     context = appContext,
                     requestCode = reqCode,
@@ -293,7 +310,10 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
                     } else {
                         "Telah masuk waktu ${entry.name} (${entry.formatted}) untuk ${city.fullRegionLabel}."
                     },
-                    channelId = NotificationHelper.CHANNEL_PRAYER
+                    channelId = NotificationHelper.CHANNEL_PRAYER,
+                    playAdzan = useAdzan,
+                    adzanSoundKey = currentSettings.adzanSoundKey,
+                    exactAlarm = useAdzan
                 )
             } else {
                 NotificationHelper.cancelReminder(appContext, reqCode)

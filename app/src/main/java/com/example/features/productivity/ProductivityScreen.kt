@@ -74,6 +74,7 @@ import com.example.core.data.NoteItem
 import com.example.core.data.TaskItem
 import com.example.core.utils.Formatters
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.HarmoniTabTransition
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.LiquidGlassBadge
 import com.example.ui.theme.LiquidGlassCard
@@ -138,7 +139,11 @@ fun ProductivityScreen(
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            AnimatedContent(targetState = subTab, label = "prod_content") { index ->
+            HarmoniTabTransition(
+                targetIndex = subTab,
+                label = "prod_content",
+                modifier = Modifier.weight(1f)
+            ) { index ->
                 when (index) {
                     0 -> AgendaTab(viewModel, contentPadding.calculateBottomPadding())
                     1 -> TasksTab(viewModel, contentPadding.calculateBottomPadding())

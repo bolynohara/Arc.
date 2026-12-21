@@ -83,6 +83,7 @@ import com.example.core.data.SavingsGoal
 import com.example.core.utils.Formatters
 import com.example.features.productivity.EmptyGlassState
 import com.example.ui.theme.ExpenseRose
+import com.example.ui.theme.HarmoniTabTransition
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LiquidGlassBadge
@@ -152,7 +153,11 @@ fun FinanceScreen(
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            AnimatedContent(targetState = subTab, label = "fin_content") { index ->
+            HarmoniTabTransition(
+                targetIndex = subTab,
+                label = "fin_content",
+                modifier = Modifier.weight(1f)
+            ) { index ->
                 when (index) {
                     0 -> FinanceTrackerTab(viewModel, contentPadding.calculateBottomPadding())
                     1 -> SavingsTab(
