@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Arc.</string>
+    <string name="notif_channel_prayer_name">Jadwal Solat</string>
+    <string name="notif_channel_prayer_desc">Pengingat waktu solat harian secara offline</string>
+    <string name="notif_channel_reminder_name">Agenda &amp; Tugas</string>
+    <string name="notif_channel_reminder_desc">Pengingat agenda harian dan tugas penting</string>
+</resources>

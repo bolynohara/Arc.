@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Pure monochrome white silhouette on transparent background so Android
+         automatically tints it black/white for light and dark status bars. -->
+    <group android:translateX="0.6">
+        <!-- Crescent moon matching the MyDaily app emblem -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M14.6,3.75A9,9 0 1,0 14.6,20.25A8.25,8.25 0 0,1 14.6,3.75Z" />
+        <!-- 8-pointed star (Rub el Hizb) -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M12.41,8.61h6.78v6.78h-6.78z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M15.8,7.2L20.6,12L15.8,16.8L11,12Z" />
+    </group>
+</vector>

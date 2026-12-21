@@ -1,0 +1,8 @@
+{
+  "name": "Clone Arc.",
+  "description": "Aplikasi serba guna offline: Al-Qur\u0027an, jadwal solat, agenda, tugas, catatan, jurnal, nabung, keuangan, struk, scan struk, impor/ekspor CSV, kalkulator, konversi, dan alat teks dengan tema Material You Liquid Glass.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
