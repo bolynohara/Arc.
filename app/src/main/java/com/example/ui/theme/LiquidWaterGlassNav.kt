@@ -8,10 +8,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -19,20 +25,26 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Draws a refractive liquid-glass water droplet capsule that stretches organically
- * as it glides horizontally between items (leading edge leads, trailing edge follows),
- * preserving droplet volume with subtle vertical compression, caustic sheen, meniscus
- * specular rim, and a tap-triggered water ripple wave.
+ * Refractive liquid-glass water droplet capsule for the bottom navigation bar.
  *
- * Pure draw-phase GPU Canvas — zero layout passes or recompositions per frame.
+ * Key fixes vs previous version:
+ * - Tracks drag vs tap cleanly via [isPagerDraggingProvider] so cancelling a tap
+ *   animation never leaves `tapMode` stuck or fights manual horizontal swipes.
+ * - Uses structured `coroutineScope` + `try/finally` so interrupted taps immediately
+ *   handoff from the droplet's live visual edges without jumping or snapping.
+ * - Keeps droplet volume balanced with gentle vertical compression, caustic sheen,
+ *   meniscus specular rim, and a subtle expanding water ripple on tap.
  */
 @Composable
 fun LiquidWaterGlassHorizontalPill(
@@ -45,67 +57,102 @@ fun LiquidWaterGlassHorizontalPill(
     secondaryColor: Color,
     smooth: Boolean,
     horizontalInsetPx: Float = 0f,
+    isUserDragging: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val edgeLeft = remember { Animatable(targetIndex.toFloat()) }
     val edgeRight = remember { Animatable(targetIndex.toFloat() + 1f) }
     val rippleProgress = remember { Animatable(1f) }
-    val rippleDir = remember { floatArrayOf(0f) } // -1 left, +1 right, 0 tap
-    val lastTarget = remember { intArrayOf(targetIndex) }
-    val lastTapPulse = remember { intArrayOf(tapPulse) }
-    val tapMode = remember { booleanArrayOf(false) }
+    var activeTapJob by remember { mutableStateOf<Job?>(null) }
+    var isTapAnimating by remember { mutableStateOf(false) }
+    var rippleDir by remember { mutableIntStateOf(1) }
+    var lastHandledPulse by remember { mutableIntStateOf(tapPulse) }
+    var lastTargetIndex by remember { mutableIntStateOf(targetIndex) }
+    val scope = rememberCoroutineScope()
 
-    // On genuine tap (tapPulse incremented), run elastic water-droplet stretch between old & new tabs
-    LaunchedEffect(targetIndex, tapPulse) {
-        val prev = lastTarget[0]
-        val prevPulse = lastTapPulse[0]
-        lastTarget[0] = targetIndex
-        lastTapPulse[0] = tapPulse
+    // Immediately release tap animation if user begins manually dragging the pager
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging && isTapAnimating) {
+            activeTapJob?.cancel()
+            activeTapJob = null
+            isTapAnimating = false
+            val pos = pagePositionProvider()
+            edgeLeft.snapTo(pos)
+            edgeRight.snapTo(pos + 1f)
+            rippleProgress.snapTo(1f)
+        }
+    }
+
+    // Trigger elastic dual-edge water droplet glide ONLY on genuine tap increments
+    LaunchedEffect(tapPulse) {
+        if (tapPulse == lastHandledPulse) return@LaunchedEffect
+        lastHandledPulse = tapPulse
+        val dest = targetIndex.toFloat()
+        lastTargetIndex = targetIndex
 
         if (!smooth || itemWidthPx <= 0f) {
-            edgeLeft.snapTo(targetIndex.toFloat())
-            edgeRight.snapTo(targetIndex.toFloat() + 1f)
+            activeTapJob?.cancel()
+            isTapAnimating = false
+            edgeLeft.snapTo(dest)
+            edgeRight.snapTo(dest + 1f)
             rippleProgress.snapTo(1f)
-            tapMode[0] = false
             return@LaunchedEffect
         }
 
-        val isTapTransition = tapPulse != prevPulse && prev != targetIndex
-        if (isTapTransition) {
-            val movingRight = targetIndex > prev
-            rippleDir[0] = if (movingRight) 1f else -1f
-            tapMode[0] = true
+        // Capture live visual edges BEFORE cancelling any previous job for seamless continuity
+        val startLeft = if (isTapAnimating) {
+            min(edgeLeft.value, edgeRight.value - 0.8f)
+        } else {
+            pagePositionProvider()
+        }
+        val startRight = if (isTapAnimating) {
+            max(edgeRight.value, edgeLeft.value + 0.8f)
+        } else {
+            pagePositionProvider() + 1f
+        }
+        val movingRight = dest >= startLeft
+        rippleDir = if (movingRight) 1 else -1
 
-            // Keep continuity from current live visual position
-            val livePos = pagePositionProvider()
-            val startLeft = if (abs(edgeLeft.value - livePos) > 0.6f) livePos else edgeLeft.value
-            val startRight = if (abs(edgeRight.value - (livePos + 1f)) > 0.6f) livePos + 1f else edgeRight.value
-            edgeLeft.snapTo(startLeft)
-            edgeRight.snapTo(startRight)
-            rippleProgress.snapTo(0f)
+        activeTapJob?.cancel()
+        activeTapJob = scope.launch {
+            isTapAnimating = true
+            try {
+                edgeLeft.snapTo(startLeft)
+                edgeRight.snapTo(startRight)
+                rippleProgress.snapTo(0f)
 
-            val leadSpring = spring<Float>(dampingRatio = 0.58f, stiffness = 560f)
-            val trailSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 260f)
+                val leadSpring = spring<Float>(dampingRatio = 0.62f, stiffness = 540f)
+                val trailSpring = spring<Float>(dampingRatio = 0.76f, stiffness = 290f)
 
-            launch {
-                rippleProgress.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
-            }
-            if (movingRight) {
-                launch { edgeRight.animateTo(targetIndex.toFloat() + 1f, leadSpring) }
-                launch {
-                    edgeLeft.animateTo(targetIndex.toFloat(), trailSpring)
-                    tapMode[0] = false
+                coroutineScope {
+                    launch {
+                        rippleProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    if (movingRight) {
+                        launch { edgeRight.animateTo(dest + 1f, leadSpring) }
+                        launch { edgeLeft.animateTo(dest, trailSpring) }
+                    } else {
+                        launch { edgeLeft.animateTo(dest, leadSpring) }
+                        launch { edgeRight.animateTo(dest + 1f, trailSpring) }
+                    }
                 }
-            } else {
-                launch { edgeLeft.animateTo(targetIndex.toFloat(), leadSpring) }
-                launch {
-                    edgeRight.animateTo(targetIndex.toFloat() + 1f, trailSpring)
-                    tapMode[0] = false
-                }
+            } finally {
+                isTapAnimating = false
             }
-        } else if (!tapMode[0]) {
-            edgeLeft.snapTo(targetIndex.toFloat())
-            edgeRight.snapTo(targetIndex.toFloat() + 1f)
+        }
+    }
+
+    // Keep edges synchronized if the bar re-appears after scroll collapse without a tap
+    LaunchedEffect(targetIndex) {
+        if (targetIndex != lastTargetIndex) {
+            lastTargetIndex = targetIndex
+            if (!isTapAnimating) {
+                edgeLeft.snapTo(targetIndex.toFloat())
+                edgeRight.snapTo(targetIndex.toFloat() + 1f)
+            }
         }
     }
 
@@ -115,68 +162,70 @@ fun LiquidWaterGlassHorizontalPill(
         val h = size.height
 
         val livePos = if (smooth) pagePositionProvider() else targetIndex.toFloat()
-        val frac = (livePos - kotlin.math.floor(livePos.toDouble()).toFloat()).coerceIn(0f, 1f)
+        val frac = (livePos - floor(livePos.toDouble()).toFloat()).coerceIn(0f, 1f)
         val swipeWave = if (smooth) sin(frac * PI.toFloat()) else 0f
 
         val rawLeftSlots: Float
         val rawRightSlots: Float
-        if (smooth && tapMode[0]) {
-            rawLeftSlots = min(edgeLeft.value, edgeRight.value - 0.72f)
-            rawRightSlots = max(edgeRight.value, edgeLeft.value + 0.72f)
+        if (smooth && isTapAnimating) {
+            rawLeftSlots = min(edgeLeft.value, edgeRight.value - 0.78f)
+            rawRightSlots = max(edgeRight.value, edgeLeft.value + 0.78f)
         } else {
-            // Live swipe water stretch: softly elongates during mid-swipe
-            val extra = swipeWave * 0.24f
+            val extra = swipeWave * 0.22f
             rawLeftSlots = livePos - extra * 0.5f
             rawRightSlots = livePos + 1f + extra * 0.5f
         }
 
-        val leftPx = (rawLeftSlots * itemWidthPx + horizontalInsetPx).coerceIn(0f, w)
-        val rightPx = (rawRightSlots * itemWidthPx - horizontalInsetPx).coerceIn(leftPx + 12f, w)
-        val pillW = (rightPx - leftPx).coerceAtLeast(16f)
+        val leftPx = (rawLeftSlots * itemWidthPx + horizontalInsetPx).coerceIn(0f, (w - 18f).coerceAtLeast(0f))
+        val rightPx = (rawRightSlots * itemWidthPx - horizontalInsetPx).coerceIn(leftPx + 18f, w)
+        val pillW = (rightPx - leftPx).coerceAtLeast(18f)
 
-        // Conservation of volume: slight vertical compression when horizontally stretched
         val basePillW = (itemWidthPx - horizontalInsetPx * 2f).coerceAtLeast(1f)
-        val stretchRatio = ((pillW / basePillW) - 1f).coerceIn(0f, 0.9f)
-        val vInset = h * (stretchRatio * 0.09f)
+        val stretchRatio = ((pillW / basePillW) - 1f).coerceIn(0f, 0.85f)
+        val vInset = h * (stretchRatio * 0.08f)
         val topPx = vInset
-        val pillH = (h - vInset * 2f).coerceAtLeast(16f)
+        val pillH = (h - vInset * 2f).coerceAtLeast(18f)
         val cornerR = pillH / 2f
 
         val rippleT = rippleProgress.value
-        val activeGlow = max(stretchRatio * 1.1f, if (rippleT < 1f) (1f - rippleT) * 0.9f else swipeWave * 0.65f)
+        val activeGlow = max(
+            stretchRatio * 1.05f,
+            if (rippleT < 1f) (1f - rippleT) * 0.85f else swipeWave * 0.6f
+        )
 
-        // 1) Outer soft caustic glow halo while gliding like water
-        if (smooth && activeGlow > 0.02f) {
-            val haloPad = (2.dp.toPx()) + activeGlow * 4.dp.toPx()
+        // Outer soft caustic halo while flowing
+        if (smooth && activeGlow > 0.03f) {
+            val haloPad = 2.dp.toPx() + activeGlow * 3.dp.toPx()
+            val haloLeft = (leftPx - haloPad).coerceAtLeast(0f)
+            val haloRight = (rightPx + haloPad).coerceAtMost(w)
             drawRoundRect(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         primaryColor.copy(alpha = 0f),
-                        primaryColor.copy(alpha = (if (isDark) 0.28f else 0.18f) * activeGlow),
-                        secondaryColor.copy(alpha = (if (isDark) 0.20f else 0.12f) * activeGlow),
+                        primaryColor.copy(alpha = (if (isDark) 0.26f else 0.16f) * activeGlow),
+                        secondaryColor.copy(alpha = (if (isDark) 0.18f else 0.11f) * activeGlow),
                         primaryColor.copy(alpha = 0f)
                     ),
-                    startX = leftPx - haloPad,
-                    endX = rightPx + haloPad
+                    startX = haloLeft,
+                    endX = haloRight
                 ),
-                topLeft = Offset(leftPx - haloPad, topPx - haloPad * 0.4f),
-                size = Size(pillW + haloPad * 2f, pillH + haloPad * 0.8f),
-                cornerRadius = CornerRadius(cornerR + haloPad, cornerR + haloPad)
+                topLeft = Offset(haloLeft, (topPx - 2.dp.toPx()).coerceAtLeast(0f)),
+                size = Size((haloRight - haloLeft).coerceAtLeast(1f), (pillH + 4.dp.toPx()).coerceAtMost(h)),
+                cornerRadius = CornerRadius(cornerR + haloPad * 0.5f, cornerR + haloPad * 0.5f)
             )
         }
 
-        // 2) Main translucent refractive glass droplet body
         val bodyTop = if (isDark) {
-            Color.White.copy(alpha = 0.16f + 0.06f * activeGlow)
+            Color.White.copy(alpha = 0.15f + 0.06f * activeGlow)
         } else {
-            Color.White.copy(alpha = 0.84f)
+            Color.White.copy(alpha = 0.82f)
         }
         val bodyMid = primaryColor.copy(alpha = if (isDark) 0.28f else 0.16f)
         val bodyBottom = secondaryColor.copy(alpha = if (isDark) 0.20f else 0.12f)
 
-        val dropletRectPath = Path().apply {
+        val dropletPath = Path().apply {
             addRoundRect(
-                androidx.compose.ui.geometry.RoundRect(
+                RoundRect(
                     left = leftPx,
                     top = topPx,
                     right = leftPx + pillW,
@@ -188,11 +237,11 @@ fun LiquidWaterGlassHorizontalPill(
         }
 
         drawPath(
-            path = dropletRectPath,
+            path = dropletPath,
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to bodyTop,
-                    0.42f to bodyMid,
+                    0.45f to bodyMid,
                     1.0f to bodyBottom
                 ),
                 startY = topPx,
@@ -200,42 +249,40 @@ fun LiquidWaterGlassHorizontalPill(
             )
         )
 
-        // 3) Clipped inner water caustic sheen & expanding ripple wave
         if (smooth) {
-            clipPath(dropletRectPath) {
-                // Moving top specular highlight (slides gently opposite/along flow direction)
+            clipPath(dropletPath) {
+                // Moving top specular highlight
                 val sheenShift = if (rippleT < 1f) {
-                    (rippleT - 0.5f) * rippleDir[0] * pillW * 0.35f
+                    (rippleT - 0.5f) * rippleDir * pillW * 0.30f
                 } else {
-                    (frac - 0.5f) * pillW * 0.25f
+                    (frac - 0.5f) * pillW * 0.22f
                 }
-                val sheenCenter = Offset(leftPx + pillW * 0.5f + sheenShift, topPx + pillH * 0.22f)
+                val sheenCenter = Offset(leftPx + pillW * 0.5f + sheenShift, topPx + pillH * 0.20f)
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (isDark) 0.30f else 0.65f),
+                            Color.White.copy(alpha = if (isDark) 0.28f else 0.62f),
                             Color.White.copy(alpha = 0f)
                         ),
                         center = sheenCenter,
-                        radius = max(pillW * 0.52f, pillH * 0.55f)
+                        radius = max(pillW * 0.50f, pillH * 0.50f)
                     ),
-                    topLeft = Offset(sheenCenter.x - pillW * 0.45f, topPx - pillH * 0.15f),
-                    size = Size(pillW * 0.90f, pillH * 0.62f)
+                    topLeft = Offset(sheenCenter.x - pillW * 0.44f, topPx - pillH * 0.14f),
+                    size = Size(pillW * 0.88f, pillH * 0.58f)
                 )
 
-                // Expanding translucent water ripple ring when tapped
+                // Tap water ripple ring
                 if (rippleT < 0.99f) {
-                    val rippleAlpha = (1f - rippleT) * (if (isDark) 0.48f else 0.58f)
-                    val rippleOriginX = if (rippleDir[0] >= 0f) leftPx + pillW * 0.72f else leftPx + pillW * 0.28f
+                    val rippleAlpha = (1f - rippleT) * (if (isDark) 0.46f else 0.56f)
+                    val rippleOriginX = if (rippleDir >= 0) leftPx + pillW * 0.68f else leftPx + pillW * 0.32f
                     val rippleCenter = Offset(rippleOriginX, topPx + pillH * 0.5f)
-                    val maxR = max(pillW, pillH) * 0.95f
-                    val currentR = maxR * (0.18f + 0.82f * rippleT)
+                    val currentR = max(pillW, pillH) * (0.18f + 0.78f * rippleT)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = 0f),
-                                Color.White.copy(alpha = rippleAlpha * 0.8f),
-                                primaryColor.copy(alpha = rippleAlpha * 0.45f),
+                                Color.White.copy(alpha = rippleAlpha * 0.78f),
+                                primaryColor.copy(alpha = rippleAlpha * 0.40f),
                                 Color.Transparent
                             ),
                             center = rippleCenter,
@@ -245,19 +292,19 @@ fun LiquidWaterGlassHorizontalPill(
                         center = rippleCenter
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = rippleAlpha * 0.65f),
+                        color = Color.White.copy(alpha = rippleAlpha * 0.6f),
                         radius = currentR * 0.82f,
                         center = rippleCenter,
-                        style = Stroke(width = 1.2.dp.toPx())
+                        style = Stroke(width = 1.15.dp.toPx())
                     )
                 }
 
-                // Bottom refractive bounce tint
+                // Soft lower internal reflection
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (isDark) 0.08f else 0.28f)
+                            Color.White.copy(alpha = if (isDark) 0.08f else 0.25f)
                         ),
                         startY = topPx + pillH * 0.68f,
                         endY = topPx + pillH
@@ -268,19 +315,19 @@ fun LiquidWaterGlassHorizontalPill(
             }
         }
 
-        // 4) Crisp liquid surface-tension glass rim
+        // Surface-tension meniscus glass rim
         drawPath(
-            path = dropletRectPath,
+            path = dropletPath,
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.52f else 0.92f),
-                    0.45f to primaryColor.copy(alpha = if (isDark) 0.52f else 0.34f),
-                    1.0f to secondaryColor.copy(alpha = if (isDark) 0.32f else 0.22f)
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.50f else 0.92f),
+                    0.46f to primaryColor.copy(alpha = if (isDark) 0.50f else 0.34f),
+                    1.0f to secondaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
                 ),
                 startY = topPx,
                 endY = topPx + pillH
             ),
-            style = Stroke(width = 1.15.dp.toPx())
+            style = Stroke(width = 1.1.dp.toPx())
         )
     }
 }
@@ -299,55 +346,85 @@ fun LiquidWaterGlassVerticalPill(
     primaryColor: Color,
     secondaryColor: Color,
     smooth: Boolean,
+    isUserDragging: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val edgeTop = remember { Animatable(targetIndex.toFloat()) }
     val edgeBottom = remember { Animatable(targetIndex.toFloat() + 1f) }
     val rippleProgress = remember { Animatable(1f) }
-    val lastTarget = remember { intArrayOf(targetIndex) }
-    val lastTapPulse = remember { intArrayOf(tapPulse) }
-    val tapMode = remember { booleanArrayOf(false) }
+    var activeTapJob by remember { mutableStateOf<Job?>(null) }
+    var isTapAnimating by remember { mutableStateOf(false) }
+    var lastHandledPulse by remember { mutableIntStateOf(tapPulse) }
+    var lastTargetIndex by remember { mutableIntStateOf(targetIndex) }
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(targetIndex, tapPulse) {
-        val prev = lastTarget[0]
-        val prevPulse = lastTapPulse[0]
-        lastTarget[0] = targetIndex
-        lastTapPulse[0] = tapPulse
-        if (!smooth || stepHeightPx <= 0f) {
-            edgeTop.snapTo(targetIndex.toFloat())
-            edgeBottom.snapTo(targetIndex.toFloat() + 1f)
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging && isTapAnimating) {
+            activeTapJob?.cancel()
+            activeTapJob = null
+            isTapAnimating = false
+            val pos = pagePositionProvider()
+            edgeTop.snapTo(pos)
+            edgeBottom.snapTo(pos + 1f)
             rippleProgress.snapTo(1f)
-            tapMode[0] = false
+        }
+    }
+
+    LaunchedEffect(tapPulse) {
+        if (tapPulse == lastHandledPulse) return@LaunchedEffect
+        lastHandledPulse = tapPulse
+        val dest = targetIndex.toFloat()
+        lastTargetIndex = targetIndex
+
+        if (!smooth || stepHeightPx <= 0f) {
+            activeTapJob?.cancel()
+            isTapAnimating = false
+            edgeTop.snapTo(dest)
+            edgeBottom.snapTo(dest + 1f)
+            rippleProgress.snapTo(1f)
             return@LaunchedEffect
         }
-        val isTapTransition = tapPulse != prevPulse && prev != targetIndex
-        if (isTapTransition) {
-            val movingDown = targetIndex > prev
-            tapMode[0] = true
-            rippleProgress.snapTo(0f)
 
-            val leadSpring = spring<Float>(dampingRatio = 0.60f, stiffness = 540f)
-            val trailSpring = spring<Float>(dampingRatio = 0.73f, stiffness = 270f)
+        val startTop = if (isTapAnimating) min(edgeTop.value, edgeBottom.value - 0.8f) else pagePositionProvider()
+        val startBottom = if (isTapAnimating) max(edgeBottom.value, edgeTop.value + 0.8f) else pagePositionProvider() + 1f
+        val movingDown = dest >= startTop
 
-            launch {
-                rippleProgress.animateTo(1f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
-            }
-            if (movingDown) {
-                launch { edgeBottom.animateTo(targetIndex.toFloat() + 1f, leadSpring) }
-                launch {
-                    edgeTop.animateTo(targetIndex.toFloat(), trailSpring)
-                    tapMode[0] = false
+        activeTapJob?.cancel()
+        activeTapJob = scope.launch {
+            isTapAnimating = true
+            try {
+                edgeTop.snapTo(startTop)
+                edgeBottom.snapTo(startBottom)
+                rippleProgress.snapTo(0f)
+
+                val leadSpring = spring<Float>(dampingRatio = 0.62f, stiffness = 540f)
+                val trailSpring = spring<Float>(dampingRatio = 0.76f, stiffness = 290f)
+
+                coroutineScope {
+                    launch {
+                        rippleProgress.animateTo(1f, tween(durationMillis = 460, easing = FastOutSlowInEasing))
+                    }
+                    if (movingDown) {
+                        launch { edgeBottom.animateTo(dest + 1f, leadSpring) }
+                        launch { edgeTop.animateTo(dest, trailSpring) }
+                    } else {
+                        launch { edgeTop.animateTo(dest, leadSpring) }
+                        launch { edgeBottom.animateTo(dest + 1f, trailSpring) }
+                    }
                 }
-            } else {
-                launch { edgeTop.animateTo(targetIndex.toFloat(), leadSpring) }
-                launch {
-                    edgeBottom.animateTo(targetIndex.toFloat() + 1f, trailSpring)
-                    tapMode[0] = false
-                }
+            } finally {
+                isTapAnimating = false
             }
-        } else if (!tapMode[0]) {
-            edgeTop.snapTo(targetIndex.toFloat())
-            edgeBottom.snapTo(targetIndex.toFloat() + 1f)
+        }
+    }
+
+    LaunchedEffect(targetIndex) {
+        if (targetIndex != lastTargetIndex) {
+            lastTargetIndex = targetIndex
+            if (!isTapAnimating) {
+                edgeTop.snapTo(targetIndex.toFloat())
+                edgeBottom.snapTo(targetIndex.toFloat() + 1f)
+            }
         }
     }
 
@@ -357,26 +434,26 @@ fun LiquidWaterGlassVerticalPill(
         val livePos = if (smooth) pagePositionProvider() else targetIndex.toFloat()
         val topSlots: Float
         val bottomSlots: Float
-        if (smooth && tapMode[0]) {
-            topSlots = min(edgeTop.value, edgeBottom.value - 0.75f)
-            bottomSlots = max(edgeBottom.value, edgeTop.value + 0.75f)
+        if (smooth && isTapAnimating) {
+            topSlots = min(edgeTop.value, edgeBottom.value - 0.78f)
+            bottomSlots = max(edgeBottom.value, edgeTop.value + 0.78f)
         } else {
             topSlots = livePos
             bottomSlots = livePos + 1f
         }
 
         val gapPx = (stepHeightPx - itemHeightPx).coerceAtLeast(0f)
-        val topPx = topSlots * stepHeightPx
-        val bottomPx = (bottomSlots * stepHeightPx - gapPx).coerceAtLeast(topPx + 20f)
+        val topPx = (topSlots * stepHeightPx).coerceAtLeast(0f)
+        val bottomPx = (bottomSlots * stepHeightPx - gapPx).coerceIn(topPx + 20f, size.height)
         val pillH = bottomPx - topPx
-        val stretch = ((pillH / itemHeightPx) - 1f).coerceIn(0f, 0.9f)
+        val stretch = ((pillH / itemHeightPx) - 1f).coerceIn(0f, 0.85f)
         val hInset = w * (stretch * 0.08f)
         val pillW = (w - hInset * 2f).coerceAtLeast(16f)
         val cornerR = 18.dp.toPx()
 
         val dropletPath = Path().apply {
             addRoundRect(
-                androidx.compose.ui.geometry.RoundRect(
+                RoundRect(
                     left = hInset,
                     top = topPx,
                     right = hInset + pillW,
@@ -404,12 +481,11 @@ fun LiquidWaterGlassVerticalPill(
         if (smooth && rt < 0.99f) {
             clipPath(dropletPath) {
                 val rAlpha = (1f - rt) * (if (isDark) 0.42f else 0.52f)
-                val center = Offset(w / 2f, topPx + pillH / 2f)
                 drawCircle(
                     color = Color.White.copy(alpha = rAlpha),
                     radius = max(pillW, pillH) * (0.2f + 0.8f * rt),
-                    center = center,
-                    style = Stroke(width = 1.2.dp.toPx())
+                    center = Offset(w / 2f, topPx + pillH / 2f),
+                    style = Stroke(width = 1.15.dp.toPx())
                 )
             }
         }

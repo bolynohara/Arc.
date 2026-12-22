@@ -32,6 +32,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -221,6 +222,7 @@ private fun HarmoniApp(viewModel: HarmoniViewModel) {
                 .coerceIn(0, tabs.lastIndex)
         }
     }
+    val isUserDragging by pagerState.interactionSource.collectIsDraggedAsState()
 
     // Sync ONLY explicit programmatic navigation (bottom bar, rail, quick cards, BackHandler) -> pager.
     // Never fights user horizontal flings or rubber-bands during rapid multi-tab swiping.
@@ -354,6 +356,7 @@ private fun HarmoniApp(viewModel: HarmoniViewModel) {
                             currentTab = currentTab,
                             activeIndexProvider = activeIndexProvider,
                             pagePositionProvider = pagePositionProvider,
+                            isUserDragging = isUserDragging,
                             showLabels = showRailLabels && settings.navShowLabels,
                             onSelect = { viewModel.navigateTo(it) }
                         )
@@ -412,6 +415,7 @@ private fun HarmoniApp(viewModel: HarmoniViewModel) {
                             currentTab = currentTab,
                             activeIndexProvider = activeIndexProvider,
                             pagePositionProvider = pagePositionProvider,
+                            isUserDragging = isUserDragging,
                             showLabels = settings.navShowLabels,
                             isScrolledDown = isNavCollapsedByScroll,
                             isInReaderView = isInReaderView,
@@ -475,6 +479,7 @@ private fun HarmoniBottomBar(
     currentTab: MainTab,
     activeIndexProvider: () -> Int,
     pagePositionProvider: () -> Float,
+    isUserDragging: Boolean,
     showLabels: Boolean,
     isScrolledDown: Boolean,
     isInReaderView: Boolean,
@@ -647,8 +652,13 @@ private fun HarmoniBottomBar(
                     val density = LocalDensity.current
                     var barInnerWidthPx by remember { mutableIntStateOf(0) }
                     var tapPulse by remember { mutableIntStateOf(0) }
+                    var tapTargetIndex by remember { mutableIntStateOf(settledIndex) }
                     val itemWidthPx = barInnerWidthPx.toFloat() / navDestinations.size
                     val horizontalInsetPx = with(density) { 2.dp.toPx() }
+
+                    LaunchedEffect(settledIndex) {
+                        tapTargetIndex = settledIndex
+                    }
 
                     Box(
                         modifier = Modifier
@@ -681,13 +691,14 @@ private fun HarmoniBottomBar(
                                 com.example.ui.theme.LiquidWaterGlassHorizontalPill(
                                     pagePositionProvider = pagePositionProvider,
                                     itemWidthPx = itemWidthPx,
-                                    targetIndex = settledIndex,
+                                    targetIndex = tapTargetIndex,
                                     tapPulse = tapPulse,
                                     isDark = config.isDark,
                                     primaryColor = cs.primary,
                                     secondaryColor = cs.secondary,
                                     smooth = smooth,
                                     horizontalInsetPx = horizontalInsetPx,
+                                    isUserDragging = isUserDragging,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -710,7 +721,8 @@ private fun HarmoniBottomBar(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
                                             onClick = {
-                                                if (!selected) {
+                                                if (index != settledIndex || !selected) {
+                                                    tapTargetIndex = index
                                                     tapPulse++
                                                     onSelect(dest.tab)
                                                 }
@@ -768,6 +780,7 @@ private fun HarmoniNavigationRail(
     currentTab: MainTab,
     activeIndexProvider: () -> Int,
     pagePositionProvider: () -> Float,
+    isUserDragging: Boolean,
     showLabels: Boolean,
     onSelect: (MainTab) -> Unit
 ) {
@@ -796,6 +809,11 @@ private fun HarmoniNavigationRail(
     val stepHeightPx = with(density) { (itemHeight + 4.dp).toPx() }
     val totalRailHeight = itemHeight * navDestinations.size + 4.dp * (navDestinations.size - 1)
     var railTapPulse by remember { mutableIntStateOf(0) }
+    var railTapTarget by remember { mutableIntStateOf(settledIndex) }
+
+    LaunchedEffect(settledIndex) {
+        railTapTarget = settledIndex
+    }
 
     Box(
         modifier = Modifier
@@ -828,12 +846,13 @@ private fun HarmoniNavigationRail(
                     pagePositionProvider = pagePositionProvider,
                     stepHeightPx = stepHeightPx,
                     itemHeightPx = itemHeightPx,
-                    targetIndex = settledIndex,
+                    targetIndex = railTapTarget,
                     tapPulse = railTapPulse,
                     isDark = config.isDark,
                     primaryColor = cs.primary,
                     secondaryColor = cs.secondary,
                     smooth = smooth,
+                    isUserDragging = isUserDragging,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(totalRailHeight)
@@ -858,7 +877,8 @@ private fun HarmoniNavigationRail(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = {
-                                    if (!selected) {
+                                    if (index != settledIndex || !selected) {
+                                        railTapTarget = index
                                         railTapPulse++
                                         onSelect(dest.tab)
                                     }

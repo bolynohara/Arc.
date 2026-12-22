@@ -31,9 +31,9 @@ fun ToolsScreen(
     isLandscape: Boolean = false
 ) {
     val subTab by viewModel.toolsSubTab.collectAsStateWithLifecycle()
-    val safeSubTab = subTab.coerceIn(0, 5)
+    val safeSubTab = subTab.coerceIn(0, 6)
     val cs = MaterialTheme.colorScheme
-    val tabs = remember { listOf("Kalkulator", "Konversi", "Alat Teks", "DNS", "Share", "Download") }
+    val tabs = remember { listOf("Kalkulator", "Konversi", "Alat Teks", "DNS", "Share", "Download", "Sepak Bola") }
 
     Column(
         modifier = Modifier
@@ -92,7 +92,8 @@ fun ToolsScreen(
                     2 -> TextToolsTab(contentPadding.calculateBottomPadding())
                     3 -> DnsDirectoryTab(contentPadding.calculateBottomPadding())
                     4 -> LocalShareTab(contentPadding.calculateBottomPadding())
-                    else -> MediaDownloaderTab(contentPadding.calculateBottomPadding())
+                    5 -> MediaDownloaderTab(contentPadding.calculateBottomPadding())
+                    else -> FootballTab(contentPadding.calculateBottomPadding())
                 }
             }
     }

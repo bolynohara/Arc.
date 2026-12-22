@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -237,7 +238,8 @@ fun HomeScreen(
             QuickModuleItem("Alat Teks", "Shortlink & QR", Icons.Rounded.TextFields, Color(0xFF7C3AED), MainTab.TOOLS, 2),
             QuickModuleItem("Daftar DNS", "AdBlock & Cepat", Icons.Rounded.Dns, Color(0xFF06B6D4), MainTab.TOOLS, 3),
             QuickModuleItem("Share File", "LAN Lintas OS", Icons.Rounded.Wifi, Color(0xFF10B981), MainTab.TOOLS, 4),
-            QuickModuleItem("Downloader", "TikTok & IG", Icons.Rounded.Download, Color(0xFFE11D48), MainTab.TOOLS, 5)
+            QuickModuleItem("Downloader", "TikTok & IG", Icons.Rounded.Download, Color(0xFFE11D48), MainTab.TOOLS, 5),
+            QuickModuleItem("Sepak Bola", "Jadwal FotMob", Icons.Rounded.SportsSoccer, Color(0xFF10B981), MainTab.TOOLS, 6)
         )
     }
 

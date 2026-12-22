@@ -28,15 +28,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -105,15 +110,16 @@ private data class HabitTemplate(
     val title: String,
     val category: String,
     val colorIndex: Int,
-    val timeLabel: String
+    val timeLabel: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
 )
 
 private val HabitTemplates = listOf(
-    HabitTemplate("Minum Air 2L", "Kesehatan", 2, "08:00"),
-    HabitTemplate("Olahraga 30 Menit", "Olahraga", 0, "06:30"),
-    HabitTemplate("Tilawah Harian", "Ibadah", 1, "05:15"),
-    HabitTemplate("Baca 20 Halaman", "Belajar", 3, "20:00"),
-    HabitTemplate("Tidur Sebelum 23:00", "Pribadi", 4, "22:45")
+    HabitTemplate("Minum Air 2L", "Kesehatan", 2, "08:00", Icons.Rounded.WaterDrop),
+    HabitTemplate("Olahraga 30 Menit", "Olahraga", 0, "06:30", Icons.AutoMirrored.Rounded.DirectionsRun),
+    HabitTemplate("Tilawah Harian", "Ibadah", 1, "05:15", Icons.Rounded.AutoStories),
+    HabitTemplate("Baca 20 Halaman", "Belajar", 3, "20:00", Icons.Rounded.MenuBook),
+    HabitTemplate("Tidur Sebelum 23:00", "Pribadi", 4, "22:45", Icons.Rounded.Bedtime)
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -253,19 +259,21 @@ fun HabitStreakTab(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(CircleShape)
-                                .background(HabitPalette[0].copy(alpha = 0.16f)),
+                                .background(cs.primary.copy(alpha = 0.14f))
+                                .border(1.dp, cs.primary.copy(alpha = 0.28f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.LocalFireDepartment,
                                 contentDescription = null,
-                                tint = HabitPalette[0],
+                                tint = cs.primary,
                                 modifier = Modifier.size(30.dp)
                             )
                         }
                         Text(
                             text = "Bangun Streak Harianmu",
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = cs.onSurface,
                             textAlign = TextAlign.Center
                         )
@@ -276,19 +284,27 @@ fun HabitStreakTab(
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Mulai cepat dari template:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = cs.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Text(
+                                text = "Mulai cepat dari template:",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cs.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HabitTemplates.forEachIndexed { idx, tpl ->
-                                val accent = HabitPalette[tpl.colorIndex]
+                                val harmonizedAccent = when (idx % 3) {
+                                    0 -> cs.primary
+                                    1 -> cs.secondary
+                                    else -> cs.tertiary
+                                }
                                 Surface(
                                     onClick = {
                                         viewModel.saveHabit(
@@ -301,38 +317,82 @@ fun HabitStreakTab(
                                             )
                                         )
                                     },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = accent.copy(alpha = 0.13f),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = cs.surfaceContainerHigh.copy(alpha = 0.65f),
                                     modifier = Modifier
+                                        .fillMaxWidth()
                                         .minimumInteractiveComponentSize()
-                                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                        .border(
+                                            width = 1.dp,
+                                            color = harmonizedAccent.copy(alpha = 0.24f),
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
                                         .testTag("habit_template_$idx")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = tpl.title,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = cs.onSurface,
-                                            maxLines = 1
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(harmonizedAccent.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = tpl.icon,
+                                                contentDescription = null,
+                                                tint = harmonizedAccent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = tpl.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = cs.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${tpl.category} • ${tpl.timeLabel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(harmonizedAccent.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = "Tambah ${tpl.title}",
+                                                tint = harmonizedAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Button(
                             onClick = onOpenAddDialog,
-                            modifier = Modifier.testTag("habit_empty_add_btn")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("habit_empty_add_btn")
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))

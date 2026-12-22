@@ -19,6 +19,7 @@ object NotificationHelper {
     const val CHANNEL_PRAYER = "harmoni_prayer_channel"
     const val CHANNEL_PRAYER_ADZAN = "harmoni_prayer_adzan_channel"
     const val CHANNEL_REMINDER = "harmoni_reminder_channel"
+    const val CHANNEL_SPORTS = "harmoni_sports_channel"
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -47,9 +48,18 @@ object NotificationHelper {
             ).apply {
                 description = context.getString(R.string.notif_channel_reminder_desc)
             }
+            val sportsChannel = NotificationChannel(
+                CHANNEL_SPORTS,
+                "Notifikasi Sepak Bola",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Pengingat kick-off dan notifikasi gol langsung pertandingan yang diikuti"
+                enableVibration(true)
+            }
             manager.createNotificationChannel(prayerChannel)
             manager.createNotificationChannel(prayerAdzanChannel)
             manager.createNotificationChannel(reminderChannel)
+            manager.createNotificationChannel(sportsChannel)
         }
     }
 
@@ -85,12 +95,13 @@ object NotificationHelper {
         )
 
         val isPrayer = channelId == CHANNEL_PRAYER || channelId == CHANNEL_PRAYER_ADZAN
+        val isHigh = isPrayer || channelId == CHANNEL_SPORTS
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(if (isPrayer) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(if (isHigh) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(if (withStopAdzanAction) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
