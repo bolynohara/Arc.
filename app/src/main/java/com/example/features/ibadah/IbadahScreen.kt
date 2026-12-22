@@ -142,7 +142,8 @@ import kotlin.math.sin
 @Composable
 fun IbadahScreen(
     viewModel: HarmoniViewModel,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    isLandscape: Boolean = false
 ) {
     val subTab by viewModel.ibadahSubTab.collectAsStateWithLifecycle()
     val cs = MaterialTheme.colorScheme
@@ -151,10 +152,7 @@ fun IbadahScreen(
         listOf("Al-Qur'an", "Jadwal Solat", "Doa & Wirid", "Maulid", "Tajwid")
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isLandscape = maxWidth >= 560.dp
-
-        Column(
+    Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
@@ -213,7 +211,6 @@ fun IbadahScreen(
                     else -> TajwidMakhrajSection(contentPadding.calculateBottomPadding())
                 }
             }
-        }
     }
 }
 
@@ -253,6 +250,10 @@ private fun QuranSection(viewModel: HarmoniViewModel, bottomPadding: androidx.co
     if (selectedSurah != null) {
         val surah = selectedSurah!!
         BackHandler { selectedSurah = null }
+        DisposableEffect(Unit) {
+            viewModel.setInReaderView(true)
+            onDispose { viewModel.setInReaderView(false) }
+        }
         val isBookmarked = bookmarks.any { it.surahNumber == surah.number }
         val activeFont = remember(settings.quranFontKey) { QuranFontOption.fromKey(settings.quranFontKey) }
         val arabicFontSize = (settings.quranFontSizeSp + activeFont.sizeOffsetSp).coerceAtLeast(16f)
@@ -1630,33 +1631,43 @@ private fun PrayerScheduleSection(viewModel: HarmoniViewModel, bottomPadding: an
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        presets.forEach { preset ->
-                            val selected = currentOffset == preset
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    customMinutesText = if (preset == 0) "" else preset.toString()
-                                    viewModel.setPrayerReminderOffset(prayerName, preset)
-                                    if (preset > 0 && !settings.prayerNotifs.contains(prayerName)) {
-                                        viewModel.togglePrayerNotif(prayerName, true)
-                                    }
-                                    reminderTargetPrayer = null
-                                    Toast.makeText(
-                                        context,
-                                        if (preset == 0) "Peringatan awal $prayerName dimatikan"
-                                        else "Pengingat $preset menit sebelum $prayerName aktif",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                },
-                                label = {
-                                    Text(if (preset == 0) "Nonaktif" else "$preset mnt")
-                                },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        presets.chunked(3).forEach { rowPresets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowPresets.forEach { preset ->
+                                    val selected = currentOffset == preset
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            customMinutesText = if (preset == 0) "" else preset.toString()
+                                            viewModel.setPrayerReminderOffset(prayerName, preset)
+                                            if (preset > 0 && !settings.prayerNotifs.contains(prayerName)) {
+                                                viewModel.togglePrayerNotif(prayerName, true)
+                                            }
+                                            reminderTargetPrayer = null
+                                            Toast.makeText(
+                                                context,
+                                                if (preset == 0) "Peringatan awal $prayerName dimatikan"
+                                                else "Pengingat $preset menit sebelum $prayerName aktif",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (preset == 0) "Mati" else "$preset mnt",
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                    )
+                                }
+                            }
                         }
                     }
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
@@ -2083,107 +2094,129 @@ private fun PrayerScheduleSection(viewModel: HarmoniViewModel, bottomPadding: an
                         else -> Icons.Rounded.NightsStay
                     }
 
-                    Row(
+                    val preTimeFormatted = if (offsetMinutes > 0) {
+                        val preMins = ((entry.totalMinutes - offsetMinutes) % 1440 + 1440) % 1440
+                        String.format(java.util.Locale.US, "%02d:%02d", preMins / 60, preMins % 60)
+                    } else null
+
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(
-                                if (isNext) accent.copy(alpha = 0.12f) else Color.Transparent
+                                if (isNext) accent.copy(alpha = 0.10f) else Color.Transparent
                             )
                             .border(
                                 width = if (isNext) 1.dp else 0.dp,
-                                color = if (isNext) accent.copy(alpha = 0.35f) else Color.Transparent,
+                                color = if (isNext) accent.copy(alpha = 0.34f) else Color.Transparent,
                                 shape = RoundedCornerShape(14.dp)
                             )
                             .clickable { reminderTargetPrayer = entry.name }
-                            .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = if (isNext || offsetMinutes > 0) 9.dp else 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accent.copy(alpha = if (isNext) 0.22f else 0.13f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = entry.name,
-                                tint = accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Spacer(Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(accent.copy(alpha = if (isNext) 0.22f else 0.13f)),
+                                contentAlignment = Alignment.Center
                             ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = entry.name,
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Spacer(Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = entry.name,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = cs.onSurface,
                                     fontWeight = if (isNext) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = entry.arabicName,
+                                    style = TextStyle(
+                                        fontFamily = LpmqIsepMisbahFontFamily,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        letterSpacing = 0.sp,
+                                        textDirection = TextDirection.Rtl
+                                    ),
+                                    color = accent,
                                     maxLines = 1
                                 )
+                            }
+
+                            Text(
+                                text = entry.formatted,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (isNext) accent else cs.onSurface,
+                                maxLines = 1
+                            )
+
+                            Spacer(Modifier.width(2.dp))
+
+                            IconButton(
+                                onClick = { reminderTargetPrayer = entry.name },
+                                modifier = Modifier.testTag("prayer_offset_${entry.name.lowercase()}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Alarm,
+                                    contentDescription = "Peringatan sebelum ${entry.name}",
+                                    tint = if (offsetMinutes > 0) accent else cs.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { viewModel.togglePrayerNotif(entry.name, !notifEnabled) },
+                                modifier = Modifier.testTag("prayer_notif_${entry.name.lowercase()}")
+                            ) {
+                                Icon(
+                                    imageVector = if (notifEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                                    contentDescription = "Pengingat ${entry.name}",
+                                    tint = if (notifEnabled) accent else cs.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (isNext || preTimeFormatted != null) {
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 50.dp, end = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 if (isNext) {
                                     LiquidGlassBadge(text = "Berikutnya", color = accent)
                                 }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = entry.arabicName,
-                                    fontFamily = LpmqIsepMisbahFontFamily,
-                                    fontSize = 14.sp,
-                                    color = accent
-                                )
-                                if (offsetMinutes > 0) {
+                                if (preTimeFormatted != null) {
                                     LiquidGlassBadge(
-                                        text = "-$offsetMinutes mnt",
-                                        color = accent
+                                        text = "Peringatan $preTimeFormatted (-$offsetMinutes mnt)",
+                                        color = if (isNext) accent else cs.primary,
+                                        icon = Icons.Rounded.Alarm
                                     )
                                 }
                             }
-                        }
-
-                        Text(
-                            text = entry.formatted,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = if (isNext) accent else cs.onSurface,
-                            maxLines = 1
-                        )
-
-                        IconButton(
-                            onClick = { reminderTargetPrayer = entry.name },
-                            modifier = Modifier.testTag("prayer_offset_${entry.name.lowercase()}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Alarm,
-                                contentDescription = "Peringatan sebelum ${entry.name}",
-                                tint = if (offsetMinutes > 0) accent else cs.onSurfaceVariant.copy(alpha = 0.55f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { viewModel.togglePrayerNotif(entry.name, !notifEnabled) },
-                            modifier = Modifier.testTag("prayer_notif_${entry.name.lowercase()}")
-                        ) {
-                            Icon(
-                                imageVector = if (notifEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                                contentDescription = "Pengingat ${entry.name}",
-                                tint = if (notifEnabled) accent else cs.onSurfaceVariant.copy(alpha = 0.55f)
-                            )
                         }
                     }
 

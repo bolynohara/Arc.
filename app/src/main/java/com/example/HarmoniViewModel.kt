@@ -1,12 +1,18 @@
 package com.example
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.data.ActivityRecord
 import com.example.core.data.AgendaItem
 import com.example.core.data.AppDatabase
 import com.example.core.data.CalcHistoryItem
 import com.example.core.data.FinanceRecord
+import com.example.core.data.HabitCompletion
+import com.example.core.data.HabitItem
 import com.example.core.data.HarmoniRepository
 import com.example.core.data.JournalEntry
 import com.example.core.data.NoteItem
@@ -20,12 +26,16 @@ import com.example.core.data.WorldClockEntry
 import com.example.core.notifications.NotificationHelper
 import com.example.core.utils.PrayerTimeCalculator
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Calendar
 
 enum class MainTab(val label: String) {
@@ -70,8 +80,20 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
     val calcHistory: StateFlow<List<CalcHistoryItem>> = repository.calcHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val activities: StateFlow<List<ActivityRecord>> = repository.activities
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val habits: StateFlow<List<HabitItem>> = repository.habits
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val habitCompletions: StateFlow<List<HabitCompletion>> = repository.habitCompletions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _currentTab = MutableStateFlow(MainTab.HOME)
     val currentTab: StateFlow<MainTab> = _currentTab.asStateFlow()
+
+    private val _navRequestId = MutableStateFlow(0)
+    val navRequestId: StateFlow<Int> = _navRequestId.asStateFlow()
 
     private val _ibadahSubTab = MutableStateFlow(0)
     val ibadahSubTab: StateFlow<Int> = _ibadahSubTab.asStateFlow()
@@ -88,7 +110,13 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
     private val _showSettings = MutableStateFlow(false)
     val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
 
+    private val _isInReaderView = MutableStateFlow(false)
+    val isInReaderView: StateFlow<Boolean> = _isInReaderView.asStateFlow()
+
     fun navigateTo(tab: MainTab, subTab: Int? = null) {
+        if (_currentTab.value != tab) {
+            _isInReaderView.value = false
+        }
         _currentTab.value = tab
         if (subTab != null) {
             when (tab) {
@@ -99,6 +127,15 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
                 MainTab.HOME, MainTab.CALENDAR -> Unit
             }
         }
+        _navRequestId.value++
+    }
+
+    /** Updates active tab state from user horizontal pager settling without triggering programmatic scroll-back. */
+    fun syncTabFromPager(tab: MainTab) {
+        if (_currentTab.value != tab) {
+            _isInReaderView.value = false
+            _currentTab.value = tab
+        }
     }
 
     fun setIbadahSubTab(index: Int) { _ibadahSubTab.value = index }
@@ -106,6 +143,7 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
     fun setFinanceSubTab(index: Int) { _financeSubTab.value = index }
     fun setToolsSubTab(index: Int) { _toolsSubTab.value = index }
     fun setShowSettings(show: Boolean) { _showSettings.value = show }
+    fun setInReaderView(inReader: Boolean) { _isInReaderView.value = inReader }
 
     // Settings actions
     fun setUserName(name: String) = viewModelScope.launch { settingsStore.setUserName(name) }
@@ -116,6 +154,53 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
     fun setSmoothAnimations(enabled: Boolean) = viewModelScope.launch { settingsStore.setSmoothAnimations(enabled) }
     fun setLiteMode(enabled: Boolean) = viewModelScope.launch { settingsStore.setLiteMode(enabled) }
     fun setNavShowLabels(show: Boolean) = viewModelScope.launch { settingsStore.setNavShowLabels(show) }
+    fun setRefreshRateEnabled(enabled: Boolean) = viewModelScope.launch { settingsStore.setRefreshRateEnabled(enabled) }
+    fun setTargetRefreshRateHz(hz: Int) = viewModelScope.launch { settingsStore.setTargetRefreshRateHz(hz) }
+    fun setHomeHeroBgMode(mode: String) = viewModelScope.launch { settingsStore.setHomeHeroBgMode(mode) }
+
+    fun saveHomeHeroCustomImage(uri: Uri, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        val savedPath = withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = appContext.contentResolver
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+                val maxTarget = 1080
+                var sampleSize = 1
+                while ((bounds.outWidth / sampleSize) > maxTarget * 1.5f ||
+                    (bounds.outHeight / sampleSize) > maxTarget * 1.5f
+                ) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = resolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, decodeOpts)
+                } ?: return@runCatching null
+
+                val targetFile = File(appContext.filesDir, "home_hero_custom.jpg")
+                FileOutputStream(targetFile).use { out ->
+                    decoded.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                }
+                decoded.recycle()
+                targetFile.absolutePath
+            }.getOrNull()
+        }
+        if (savedPath != null) {
+            settingsStore.setHomeHeroCustomImagePath(savedPath)
+            onResult(true)
+        } else {
+            onResult(false)
+        }
+    }
+
+    fun clearHomeHeroCustomImage() = viewModelScope.launch {
+        withContext(Dispatchers.IO) {
+            runCatching { File(appContext.filesDir, "home_hero_custom.jpg").delete() }
+        }
+        settingsStore.setHomeHeroCustomImagePath("")
+        settingsStore.setHomeHeroBgMode("minimal")
+    }
     fun setPrayerReminderOffset(prayerName: String, minutesBefore: Int) = viewModelScope.launch {
         settingsStore.setPrayerReminderOffset(prayerName, minutesBefore)
         val updatedOffsets = settings.value.prayerReminderOffsets.toMutableMap().apply {
@@ -448,6 +533,18 @@ class HarmoniViewModel(application: Application) : AndroidViewModel(application)
         repository.addCalcHistory(expr, result)
     }
     fun clearCalcHistory() = viewModelScope.launch { repository.clearCalcHistory() }
+
+    // Strava-style GPS Activities
+    fun saveActivity(item: ActivityRecord) = viewModelScope.launch { repository.saveActivity(item) }
+    fun deleteActivity(item: ActivityRecord) = viewModelScope.launch { repository.deleteActivity(item) }
+
+    // Daily Habit Streak Tracker
+    fun saveHabit(item: HabitItem) = viewModelScope.launch { repository.saveHabit(item) }
+    fun updateHabit(item: HabitItem) = viewModelScope.launch { repository.updateHabit(item) }
+    fun deleteHabit(item: HabitItem) = viewModelScope.launch { repository.deleteHabit(item) }
+    fun setHabitCompleted(habitId: Int, dateKey: String, completed: Boolean) = viewModelScope.launch {
+        repository.setHabitCompleted(habitId, dateKey, completed)
+    }
 
     fun clearAllUserData() = viewModelScope.launch { repository.clearAllUserData() }
 }

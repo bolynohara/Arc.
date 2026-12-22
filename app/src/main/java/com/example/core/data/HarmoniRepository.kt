@@ -11,6 +11,9 @@ class HarmoniRepository(private val db: AppDatabase) {
     val finances: Flow<List<FinanceRecord>> = db.financeDao().observeAll()
     val bookmarks: Flow<List<QuranBookmark>> = db.bookmarkDao().observeAll()
     val calcHistory: Flow<List<CalcHistoryItem>> = db.calcHistoryDao().observeAll()
+    val activities: Flow<List<ActivityRecord>> = db.activityDao().observeAll()
+    val habits: Flow<List<HabitItem>> = db.habitDao().observeAllHabits()
+    val habitCompletions: Flow<List<HabitCompletion>> = db.habitDao().observeAllCompletions()
 
     suspend fun saveAgenda(item: AgendaItem): Long = db.agendaDao().insert(item)
     suspend fun updateAgenda(item: AgendaItem) = db.agendaDao().update(item)
@@ -48,6 +51,20 @@ class HarmoniRepository(private val db: AppDatabase) {
 
     suspend fun clearCalcHistory() = db.calcHistoryDao().clearAll()
 
+    suspend fun saveActivity(item: ActivityRecord): Long = db.activityDao().insert(item)
+    suspend fun deleteActivity(item: ActivityRecord) = db.activityDao().delete(item)
+
+    suspend fun saveHabit(item: HabitItem): Long = db.habitDao().insertHabit(item)
+    suspend fun updateHabit(item: HabitItem) = db.habitDao().updateHabit(item)
+    suspend fun deleteHabit(item: HabitItem) = db.habitDao().deleteHabit(item)
+    suspend fun setHabitCompleted(habitId: Int, dateKey: String, completed: Boolean) {
+        if (completed) {
+            db.habitDao().insertCompletion(HabitCompletion(habitId = habitId, dateKey = dateKey))
+        } else {
+            db.habitDao().deleteCompletion(habitId = habitId, dateKey = dateKey)
+        }
+    }
+
     suspend fun clearAllUserData() {
         db.agendaDao().clearAll()
         db.taskDao().clearAll()
@@ -57,5 +74,8 @@ class HarmoniRepository(private val db: AppDatabase) {
         db.financeDao().clearAll()
         db.bookmarkDao().clearAll()
         db.calcHistoryDao().clearAll()
+        db.activityDao().clearAll()
+        db.habitDao().clearAllCompletions()
+        db.habitDao().clearAllHabits()
     }
 }

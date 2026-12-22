@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,6 +16,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -44,17 +48,31 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -63,7 +81,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -74,8 +95,16 @@ val HarmoniSlideSpring = spring<Dp>(
     stiffness = 460f
 )
 
+private val HarmoniSlideFloatSpring = spring<Float>(
+    dampingRatio = 0.82f,
+    stiffness = 500f
+)
+private val SegmentedTrackShape = RoundedCornerShape(22.dp)
+private val SegmentedPillShape = RoundedCornerShape(18.dp)
+
 /**
- * Clean solid Liquid Glass backdrop without gradients.
+ * Clean Liquid Glass backdrop with a non-blocking, draw-phase glowing Material You
+ * accent aura that tracks touch gestures across the screen (zero recompositions, zero lag).
  */
 @Composable
 fun LiquidAuroraBackground(
@@ -85,6 +114,8 @@ fun LiquidAuroraBackground(
     val config = LocalLiquidGlassConfig.current
     val cs = MaterialTheme.colorScheme
     val isDark = config.isDark
+    val glowEnabled = !config.liteMode && config.smoothAnimations
+    val intensity = config.intensity.coerceIn(0f, 1f)
 
     val baseColor = when {
         config.useCustomAurora -> cs.background
@@ -92,10 +123,69 @@ fun LiquidAuroraBackground(
         else -> MistBackgroundLight
     }
 
+    val touchPos = remember { mutableStateOf(Offset.Unspecified) }
+    val glowAlpha = remember { Animatable(0f) }
+    val glowScope = rememberCoroutineScope()
+
+    val glowModifier = if (glowEnabled) {
+        Modifier
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touchPos.value = down.position
+                    glowScope.launch {
+                        glowAlpha.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    do {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val active = event.changes.firstOrNull { it.pressed }
+                        if (active != null) {
+                            touchPos.value = active.position
+                        }
+                    } while (event.changes.any { it.pressed })
+                    glowScope.launch {
+                        glowAlpha.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+            }
+            .drawWithContent {
+                val a = glowAlpha.value
+                val p = touchPos.value
+                if (a > 0.005f && p != Offset.Unspecified) {
+                    val radius = max(size.width, size.height) * 0.42f
+                    val primaryStrength = (if (isDark) 0.22f else 0.14f) * (0.55f + 0.45f * intensity) * a
+                    val secondaryStrength = (if (isDark) 0.11f else 0.07f) * (0.55f + 0.45f * intensity) * a
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to cs.primary.copy(alpha = primaryStrength),
+                                0.42f to cs.secondary.copy(alpha = secondaryStrength),
+                                1.0f to Color.Transparent
+                            ),
+                            center = p,
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = p
+                    )
+                }
+                drawContent()
+            }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(baseColor)
+            .then(glowModifier)
     ) {
         content()
     }
@@ -160,14 +250,28 @@ fun LiquidGlassCard(
 
     val scaleModifier = if (interactionSource != null) {
         val isPressed by interactionSource.collectIsPressedAsState()
-        val scale by animateFloatAsState(
-            targetValue = if (isPressed) 0.975f else 1f,
+        // Short 50ms confirmation prevents rapid horizontal pager drags starting on top of cards
+        // from triggering wasteful press-down/spring-back animations during the first drag frames.
+        var confirmedPress by remember { mutableStateOf(false) }
+        LaunchedEffect(isPressed) {
+            if (isPressed) {
+                delay(50L)
+                confirmedPress = true
+            } else {
+                confirmedPress = false
+            }
+        }
+        val scaleState = animateFloatAsState(
+            targetValue = if (confirmedPress) 0.975f else 1f,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
             label = "glass_scale"
         )
         Modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            val s = scaleState.value
+            if (s != 1f) {
+                scaleX = s
+                scaleY = s
+            }
         }
     } else {
         Modifier
@@ -181,8 +285,79 @@ fun LiquidGlassCard(
                 indication = ripple(bounded = true),
                 onClick = onClick
             )
-    } else {
+    } else if (padding == 0.dp) {
         Modifier.clip(shape)
+    } else {
+        Modifier
+    }
+
+    // Card-local glowing Material You accent spotlight & luminous rim highlight on touch
+    val cardGlowModifier = if (onClick != null && !isLite && config.smoothAnimations) {
+        val localTouch = remember { mutableStateOf(Offset.Unspecified) }
+        val localGlowAlpha = remember { Animatable(0f) }
+        val localScope = rememberCoroutineScope()
+        val glowPrimary = cs.primary
+        val glowSecondary = cs.secondary
+        val glowRadiusFallback = with(LocalDensity.current) { 180.dp.toPx() }
+        val glowStrokePx = with(LocalDensity.current) { 1.4.dp.toPx() }
+
+        Modifier
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    localTouch.value = down.position
+                    localScope.launch {
+                        localGlowAlpha.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+                    }
+                    do {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val active = event.changes.firstOrNull { it.pressed }
+                        if (active != null) {
+                            localTouch.value = active.position
+                        }
+                    } while (event.changes.any { it.pressed })
+                    localScope.launch {
+                        localGlowAlpha.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
+                    }
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                val a = localGlowAlpha.value
+                val p = localTouch.value
+                if (a > 0.008f && p != Offset.Unspecified) {
+                    val r = max(size.width, size.height).coerceAtLeast(glowRadiusFallback) * 0.85f
+                    val centerAlpha = (if (isDark) 0.24f else 0.16f) * (0.5f + 0.5f * intensity) * a
+                    val rimAlpha = (if (isDark) 0.65f else 0.45f) * a
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to glowPrimary.copy(alpha = centerAlpha),
+                                0.5f to glowSecondary.copy(alpha = centerAlpha * 0.4f),
+                                1.0f to Color.Transparent
+                            ),
+                            center = p,
+                            radius = r
+                        )
+                    )
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(
+                        outline = outline,
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to glowPrimary.copy(alpha = rimAlpha),
+                                0.65f to glowSecondary.copy(alpha = rimAlpha * 0.35f),
+                                1.0f to Color.Transparent
+                            ),
+                            center = p,
+                            radius = r * 0.9f
+                        ),
+                        style = Stroke(width = glowStrokePx)
+                    )
+                }
+            }
+    } else {
+        Modifier
     }
 
     Column(
@@ -191,6 +366,7 @@ fun LiquidGlassCard(
             .then(clickableModifier)
             .background(fillColor, shape)
             .border(width = 1.dp, color = borderColor, shape = shape)
+            .then(cardGlowModifier)
             .padding(padding),
         content = content
     )
@@ -284,20 +460,48 @@ fun LiquidGlassSegmentedTabs(
     val boundsMap = remember(tabs.size) { mutableStateMapOf<Int, TabBounds>() }
     val activeBounds = boundsMap[safeIndex]
 
-    val targetXDp = with(density) { (activeBounds?.xPx ?: 0f).toDp() }
-    val targetWidthDp = with(density) { (activeBounds?.widthPx ?: 0f).toDp() }
-    val targetHeightDp = with(density) { (activeBounds?.heightPx ?: 0f).toDp() }
+    val targetLeftPx = activeBounds?.xPx ?: 0f
+    val targetRightPx = (activeBounds?.xPx ?: 0f) + (activeBounds?.widthPx ?: 0f)
+    val targetHeightPx = activeBounds?.heightPx ?: 0f
+    val targetHeightDp = with(density) { targetHeightPx.toDp() }
 
-    val pillX by animateDpAsState(
-        targetValue = targetXDp,
-        animationSpec = if (smooth) HarmoniSlideSpring else tween(0),
-        label = "seg_pill_x"
-    )
-    val pillW by animateDpAsState(
-        targetValue = targetWidthDp,
-        animationSpec = if (smooth) HarmoniSlideSpring else tween(0),
-        label = "seg_pill_w"
-    )
+    val edgeLeft = remember { Animatable(targetLeftPx) }
+    val edgeRight = remember { Animatable(targetRightPx) }
+    val rippleProgress = remember { Animatable(1f) }
+    val lastTabIndex = remember { intArrayOf(safeIndex) }
+    val moveDir = remember { floatArrayOf(1f) }
+
+    LaunchedEffect(safeIndex, targetLeftPx, targetRightPx, smooth) {
+        if (targetRightPx <= targetLeftPx) return@LaunchedEffect
+        val prev = lastTabIndex[0]
+        lastTabIndex[0] = safeIndex
+        if (!smooth || edgeRight.value <= edgeLeft.value) {
+            edgeLeft.snapTo(targetLeftPx)
+            edgeRight.snapTo(targetRightPx)
+            rippleProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (prev != safeIndex) {
+            val movingRight = safeIndex > prev
+            moveDir[0] = if (movingRight) 1f else -1f
+            rippleProgress.snapTo(0f)
+            val leadSpring = spring<Float>(dampingRatio = 0.60f, stiffness = 560f)
+            val trailSpring = spring<Float>(dampingRatio = 0.74f, stiffness = 270f)
+            launch {
+                rippleProgress.animateTo(1f, tween(durationMillis = 440, easing = FastOutSlowInEasing))
+            }
+            if (movingRight) {
+                launch { edgeRight.animateTo(targetRightPx, leadSpring) }
+                launch { edgeLeft.animateTo(targetLeftPx, trailSpring) }
+            } else {
+                launch { edgeLeft.animateTo(targetLeftPx, leadSpring) }
+                launch { edgeRight.animateTo(targetRightPx, trailSpring) }
+            }
+        } else {
+            edgeLeft.snapTo(targetLeftPx)
+            edgeRight.snapTo(targetRightPx)
+        }
+    }
 
     // Keep the selected tab comfortably scrolled into view for scrollable tab strips
     LaunchedEffect(safeIndex, activeBounds) {
@@ -316,40 +520,92 @@ fun LiquidGlassSegmentedTabs(
         }
     }
 
-    BoxWithConstraints(
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    val innerWidth = with(density) { trackWidthPx.toDp() }
+    val useWeighted = tabs.size == 2
+    val trackModifier = if (useWeighted) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier
+            .horizontalScroll(scrollState)
+            .let { if (innerWidth > 0.dp) it.widthIn(min = innerWidth) else it }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(SegmentedTrackShape)
             .background(containerBg)
-            .border(1.dp, containerBorder, RoundedCornerShape(22.dp))
+            .border(1.dp, containerBorder, SegmentedTrackShape)
             .padding(4.dp)
+            .onSizeChanged { size ->
+                if (size.width > 0 && size.width != trackWidthPx) {
+                    trackWidthPx = size.width
+                }
+            }
     ) {
-        val innerWidth = maxWidth
-        val useWeighted = tabs.size == 2
-        val trackModifier = if (useWeighted) {
-            Modifier.fillMaxWidth()
-        } else {
-            Modifier
-                .horizontalScroll(scrollState)
-                .widthIn(min = innerWidth)
-        }
-
         Box(modifier = trackModifier) {
-            // Sliding capsule indicator behind labels
-            if (activeBounds != null && pillW > 0.dp && targetHeightDp > 0.dp) {
-                Box(
+            // Water-like refractive glass sliding droplet behind tab labels (GPU Canvas)
+            if (activeBounds != null && targetHeightDp > 0.dp) {
+                val pillPrimary = cs.primary
+                val pillSecondary = cs.secondary
+                val isDarkTheme = config.isDark
+                androidx.compose.foundation.Canvas(
                     modifier = Modifier
-                        .offset { IntOffset(pillX.roundToPx(), 0) }
-                        .width(pillW)
-                        .height(targetHeightDp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(pillBg)
-                        .then(
-                            if (pillBorder != Color.Transparent) {
-                                Modifier.border(1.dp, pillBorder, RoundedCornerShape(18.dp))
-                            } else Modifier
+                        .matchParentSize()
+                ) {
+                    val l = kotlin.math.min(edgeLeft.value, edgeRight.value - 24f).coerceAtLeast(0f)
+                    val r = kotlin.math.max(edgeRight.value, l + 24f).coerceAtMost(size.width)
+                    val pillW = (r - l).coerceAtLeast(24f)
+                    val pillH = size.height
+                    val corner = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                    val rt = rippleProgress.value
+
+                    if (!isGlassActive) {
+                        drawRoundRect(
+                            color = pillBg,
+                            topLeft = Offset(l, 0f),
+                            size = androidx.compose.ui.geometry.Size(pillW, pillH),
+                            cornerRadius = corner
                         )
-                )
+                    } else {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to (if (isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.85f)),
+                                    0.48f to pillPrimary.copy(alpha = if (isDarkTheme) 0.30f else 0.15f),
+                                    1.0f to pillSecondary.copy(alpha = if (isDarkTheme) 0.22f else 0.10f)
+                                )
+                            ),
+                            topLeft = Offset(l, 0f),
+                            size = androidx.compose.ui.geometry.Size(pillW, pillH),
+                            cornerRadius = corner
+                        )
+                        if (smooth && rt < 0.99f) {
+                            val rAlpha = (1f - rt) * (if (isDarkTheme) 0.42f else 0.52f)
+                            val cx = if (moveDir[0] >= 0f) l + pillW * 0.7f else l + pillW * 0.3f
+                            drawCircle(
+                                color = Color.White.copy(alpha = rAlpha),
+                                radius = max(pillW, pillH) * (0.15f + 0.6f * rt),
+                                center = Offset(cx, pillH * 0.5f),
+                                style = Stroke(width = 1.1.dp.toPx())
+                            )
+                        }
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isDarkTheme) 0.46f else 0.90f),
+                                    0.5f to pillPrimary.copy(alpha = if (isDarkTheme) 0.50f else 0.34f),
+                                    1.0f to pillSecondary.copy(alpha = if (isDarkTheme) 0.28f else 0.20f)
+                                )
+                            ),
+                            topLeft = Offset(l, 0f),
+                            size = androidx.compose.ui.geometry.Size(pillW, pillH),
+                            cornerRadius = corner,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
             }
 
             Row(

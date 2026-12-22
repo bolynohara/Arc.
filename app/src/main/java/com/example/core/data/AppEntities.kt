@@ -84,3 +84,52 @@ data class CalcHistoryItem(
     val result: String,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "activity_records")
+data class ActivityRecord(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val title: String,
+    val sportType: String = "Lari", // Lari, Jalan, Sepeda, Hiking, Workout
+    val startedAtMillis: Long = System.currentTimeMillis(),
+    val durationSeconds: Long = 0L,
+    val distanceMeters: Double = 0.0,
+    val avgPaceSecPerKm: Double = 0.0,
+    val avgSpeedKmh: Double = 0.0,
+    val maxSpeedKmh: Double = 0.0,
+    val elevationGainMeters: Double = 0.0,
+    val caloriesBurned: Int = 0,
+    val routePointsJson: String = "[]",
+    val splitsJson: String = "[]",
+    val note: String = ""
+)
+
+@Entity(tableName = "habit_items")
+data class HabitItem(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val title: String,
+    val category: String = "Kesehatan",
+    val colorIndex: Int = 0,
+    val targetDaysPerWeek: Int = 7,
+    val timeLabel: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "habit_completions",
+    primaryKeys = ["habitId", "dateKey"],
+    foreignKeys = [
+        androidx.room.ForeignKey(
+            entity = HabitItem::class,
+            parentColumns = ["id"],
+            childColumns = ["habitId"],
+            onDelete = androidx.room.ForeignKey.CASCADE
+        )
+    ],
+    indices = [androidx.room.Index(value = ["habitId"]), androidx.room.Index(value = ["dateKey"])]
+)
+data class HabitCompletion(
+    val habitId: Int,
+    val dateKey: String, // yyyy-MM-dd local date
+    val completedAt: Long = System.currentTimeMillis()
+)
+

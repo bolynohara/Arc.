@@ -96,17 +96,17 @@ import kotlin.math.pow
 @Composable
 fun FinanceScreen(
     viewModel: HarmoniViewModel,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    isLandscape: Boolean = false
 ) {
     val subTab by viewModel.financeSubTab.collectAsStateWithLifecycle()
     val cs = MaterialTheme.colorScheme
     var showAddFinance by remember { mutableStateOf(false) }
     var showAddSavings by remember { mutableStateOf(false) }
     var initialSavingsCategory by remember { mutableStateOf<SavingsCategory?>(null) }
+    val tabs = remember { listOf("Catat", "Nabung", "Hitung", "Struk") }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isLandscape = maxWidth >= 560.dp
-        val tabs = listOf("Catat", "Nabung", "Hitung", "Struk")
+    Box(modifier = Modifier.fillMaxSize()) {
 
         Column(
             modifier = Modifier

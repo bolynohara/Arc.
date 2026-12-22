@@ -70,6 +70,10 @@ data class UserSettings(
     val smoothAnimations: Boolean = true,
     val liteMode: Boolean = false,
     val navShowLabels: Boolean = true,
+    val refreshRateEnabled: Boolean = true,
+    val targetRefreshRateHz: Int = 120,
+    val homeHeroBgMode: String = "minimal", // minimal, haramain, custom
+    val homeHeroCustomImagePath: String = "",
     val selectedCityId: String = "ciawi_tasikmalaya",
     val hasSelectedLocation: Boolean = false,
     val useCustomLocation: Boolean = false,
@@ -121,6 +125,10 @@ class SettingsStore(private val context: Context) {
         val SMOOTH_ANIM = booleanPreferencesKey("smooth_anim")
         val LITE_MODE = booleanPreferencesKey("lite_mode")
         val NAV_SHOW_LABELS = booleanPreferencesKey("nav_show_labels")
+        val REFRESH_RATE_ENABLED = booleanPreferencesKey("refresh_rate_enabled")
+        val TARGET_REFRESH_RATE_HZ = intPreferencesKey("target_refresh_rate_hz")
+        val HOME_HERO_BG_MODE = stringPreferencesKey("home_hero_bg_mode")
+        val HOME_HERO_CUSTOM_IMAGE_PATH = stringPreferencesKey("home_hero_custom_image_path")
         val CITY_ID = stringPreferencesKey("city_id")
         val HAS_SELECTED_LOC = booleanPreferencesKey("has_selected_loc")
         val USE_CUSTOM_LOC = booleanPreferencesKey("use_custom_loc")
@@ -177,6 +185,14 @@ class SettingsStore(private val context: Context) {
             smoothAnimations = prefs[Keys.SMOOTH_ANIM] ?: true,
             liteMode = prefs[Keys.LITE_MODE] ?: false,
             navShowLabels = prefs[Keys.NAV_SHOW_LABELS] ?: true,
+            refreshRateEnabled = prefs[Keys.REFRESH_RATE_ENABLED] ?: true,
+            targetRefreshRateHz = (prefs[Keys.TARGET_REFRESH_RATE_HZ] ?: 120).let {
+                if (it == 60 || it == 90 || it == 120) it else 120
+            },
+            homeHeroBgMode = (prefs[Keys.HOME_HERO_BG_MODE] ?: "minimal").let {
+                if (it == "minimal" || it == "haramain" || it == "custom") it else "minimal"
+            },
+            homeHeroCustomImagePath = prefs[Keys.HOME_HERO_CUSTOM_IMAGE_PATH] ?: "",
             selectedCityId = prefs[Keys.CITY_ID] ?: "ciawi_tasikmalaya",
             hasSelectedLocation = prefs[Keys.HAS_SELECTED_LOC] ?: false,
             useCustomLocation = prefs[Keys.USE_CUSTOM_LOC] ?: false,
@@ -255,6 +271,27 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setNavShowLabels(show: Boolean) {
         context.harmoniDataStore.edit { it[Keys.NAV_SHOW_LABELS] = show }
+    }
+
+    suspend fun setRefreshRateEnabled(enabled: Boolean) {
+        context.harmoniDataStore.edit { it[Keys.REFRESH_RATE_ENABLED] = enabled }
+    }
+
+    suspend fun setTargetRefreshRateHz(hz: Int) {
+        val safe = if (hz == 60 || hz == 90 || hz == 120) hz else 120
+        context.harmoniDataStore.edit { it[Keys.TARGET_REFRESH_RATE_HZ] = safe }
+    }
+
+    suspend fun setHomeHeroBgMode(mode: String) {
+        val safe = if (mode == "minimal" || mode == "haramain" || mode == "custom") mode else "minimal"
+        context.harmoniDataStore.edit { it[Keys.HOME_HERO_BG_MODE] = safe }
+    }
+
+    suspend fun setHomeHeroCustomImagePath(path: String) {
+        context.harmoniDataStore.edit {
+            it[Keys.HOME_HERO_CUSTOM_IMAGE_PATH] = path
+            if (path.isNotBlank()) it[Keys.HOME_HERO_BG_MODE] = "custom"
+        }
     }
 
     suspend fun setPrayerReminderOffset(prayerName: String, minutesBefore: Int) {

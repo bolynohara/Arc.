@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -138,6 +139,10 @@ fun MaulidSection(
     val currentKitab = selectedKitab
     if (currentKitab != null) {
         BackHandler { selectedKitab = null }
+        DisposableEffect(Unit) {
+            viewModel.setInReaderView(true)
+            onDispose { viewModel.setInReaderView(false) }
+        }
         val listState = rememberLazyListState()
         var kitabItems by remember(currentKitab) { mutableStateOf<List<MaulidSectionItem>>(emptyList()) }
         var isLoading by remember(currentKitab) { mutableStateOf(true) }

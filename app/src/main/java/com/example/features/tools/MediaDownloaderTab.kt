@@ -111,7 +111,11 @@ private data class SavedMediaFile(
 private object MediaDownloadEngine {
 
     private const val UA_MOBILE =
-        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+    private const val UA_DESKTOP =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+    private const val UA_BOT =
+        "TelegramBot (like TwitterBot)"
 
     fun extractFirstUrl(raw: String): String? {
         val matcher = Pattern.compile("https?://[^\\s]+", Pattern.CASE_INSENSITIVE).matcher(raw)
@@ -193,82 +197,305 @@ private object MediaDownloadEngine {
     }
 
     private fun resolveInstagram(rawUrl: String): Result<ResolvedMedia> = runCatching {
+        if (rawUrl.contains("/stories/", ignoreCase = true)) {
+            throw IllegalArgumentException(
+                "Instagram Story membutuhkan login sehingga belum bisa diunduh langsung. Gunakan tautan Reels atau Post publik."
+            )
+        }
         val expandedUrl = if (rawUrl.contains("/share/") || rawUrl.contains("instagr.am")) {
             followRedirects(rawUrl)
         } else rawUrl
+        val isReel = expandedUrl.contains("/reel", ignoreCase = true)
         val shortcode = extractInstagramShortcode(expandedUrl)
-            ?: throw IllegalArgumentException("Tautan Instagram tidak dikenali. Gunakan tautan Reel atau Post publik.")
+            ?: throw IllegalArgumentException("Tautan Instagram tidak dikenali. Gunakan tautan Reel, Video, atau Post publik.")
 
-        // Strategy 1: Public embed HTML parser
-        val embedHtml = runCatching {
-            httpGetText(
-                urlStr = "https://www.instagram.com/p/$shortcode/embed/captioned/",
-                extraHeaders = mapOf(
-                    "Accept" to "text/html,application/xhtml+xml",
-                    "Accept-Language" to "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
+        // Strategy 1: OpenGraph / embed proxy mirrors (fast & reliable for public Reels/Posts/Carousels)
+        val proxyCandidates = listOf(
+            "https://www.ddinstagram.com/${if (isReel) "reel" else "p"}/$shortcode/",
+            "https://www.vxinstagram.com/${if (isReel) "reel" else "p"}/$shortcode/",
+            "https://www.kkinstagram.com/${if (isReel) "reel" else "p"}/$shortcode/"
+        )
+        for (proxyUrl in proxyCandidates) {
+            val proxyHtml = runCatching {
+                httpGetText(
+                    urlStr = proxyUrl,
+                    userAgent = UA_BOT,
+                    timeoutConnectMs = 8_000,
+                    timeoutReadMs = 12_000,
+                    extraHeaders = mapOf(
+                        "Accept" to "text/html,application/xhtml+xml",
+                        "Accept-Language" to "en-US,en;q=0.9"
+                    )
                 )
-            )
-        }.getOrNull()
-
-        if (!embedHtml.isNullOrBlank()) {
-            val fromEmbed = parseInstagramEmbed(embedHtml)
-            if (fromEmbed != null) return@runCatching fromEmbed
+            }.getOrNull()
+            if (!proxyHtml.isNullOrBlank()) {
+                val parsed = parseInstagramOpenGraph(proxyHtml, fallbackBase = proxyUrl)
+                if (parsed != null) return@runCatching parsed
+            }
         }
 
-        // Strategy 2: OpenGraph meta fallback on post page
-        val pageHtml = runCatching {
+        // Strategy 2: Instagram GraphQL anonymous query (POST api/graphql with active doc_ids)
+        val docIds = listOf("8845758582119845", "7950326061742207")
+        for (docId in docIds) {
+            val gqlBody = runCatching {
+                fetchInstagramGraphQlPost(shortcode, docId)
+            }.getOrNull()
+            if (!gqlBody.isNullOrBlank()) {
+                val parsed = parseInstagramGraphQl(gqlBody)
+                if (parsed != null) return@runCatching parsed
+            }
+        }
+
+        // Strategy 3: Instagram legacy GET GraphQL query_hash fallback
+        val legacyGql = runCatching {
+            val vars = URLEncoder.encode("{\"shortcode\":\"$shortcode\"}", "UTF-8")
             httpGetText(
-                urlStr = "https://www.instagram.com/p/$shortcode/",
+                urlStr = "https://www.instagram.com/graphql/query/?query_hash=b3055c01b4b222b8a47dc12b090e4e64&variables=$vars",
+                userAgent = UA_DESKTOP,
                 extraHeaders = mapOf(
-                    "Accept" to "text/html,application/xhtml+xml",
-                    "Accept-Language" to "en-US,en;q=0.9"
+                    "X-IG-App-ID" to "936619743392459",
+                    "X-Requested-With" to "XMLHttpRequest",
+                    "Referer" to "https://www.instagram.com/p/$shortcode/"
                 )
             )
         }.getOrNull()
+        if (!legacyGql.isNullOrBlank()) {
+            val parsed = parseInstagramGraphQl(legacyGql)
+            if (parsed != null) return@runCatching parsed
+        }
 
-        if (!pageHtml.isNullOrBlank()) {
-            val ogVideo = extractMeta(pageHtml, "og:video")
-                ?: extractMeta(pageHtml, "og:video:secure_url")
-            val ogImage = extractMeta(pageHtml, "og:image")
-            val ogTitle = extractMeta(pageHtml, "og:title") ?: "Post Instagram"
-            if (!ogVideo.isNullOrBlank() || !ogImage.isNullOrBlank()) {
-                return@runCatching ResolvedMedia(
-                    platform = MediaPlatform.INSTAGRAM,
-                    title = unescapeHtml(ogTitle).take(140),
-                    author = "Instagram",
-                    videoUrl = ogVideo?.let { unescapeUrl(it) },
-                    imageUrls = if (ogVideo.isNullOrBlank() && !ogImage.isNullOrBlank()) {
-                        listOf(unescapeUrl(ogImage))
-                    } else emptyList(),
-                    isWatermarkFree = true
+        // Strategy 4: Public Instagram embed pages (/embed/ & /embed/captioned/)
+        val embedUrls = listOf(
+            "https://www.instagram.com/reel/$shortcode/embed/",
+            "https://www.instagram.com/p/$shortcode/embed/captioned/",
+            "https://www.instagram.com/p/$shortcode/embed/"
+        )
+        for (embedUrl in embedUrls) {
+            val embedHtml = runCatching {
+                httpGetText(
+                    urlStr = embedUrl,
+                    userAgent = UA_DESKTOP,
+                    extraHeaders = mapOf(
+                        "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language" to "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+                        "Referer" to "https://www.instagram.com/",
+                        "Sec-Fetch-Dest" to "iframe",
+                        "Sec-Fetch-Mode" to "navigate"
+                    )
                 )
+            }.getOrNull()
+            if (!embedHtml.isNullOrBlank()) {
+                val fromEmbed = parseInstagramEmbed(embedHtml)
+                if (fromEmbed != null) return@runCatching fromEmbed
+            }
+        }
+
+        // Strategy 5: Direct permalink SSR OpenGraph fallback
+        val pageUrls = listOf(
+            "https://www.instagram.com/${if (isReel) "reel" else "p"}/$shortcode/",
+            "https://www.instagram.com/p/$shortcode/"
+        )
+        for (pageUrl in pageUrls) {
+            val pageHtml = runCatching {
+                httpGetText(
+                    urlStr = pageUrl,
+                    userAgent = UA_DESKTOP,
+                    extraHeaders = mapOf(
+                        "Accept" to "text/html,application/xhtml+xml",
+                        "Accept-Language" to "en-US,en;q=0.9"
+                    )
+                )
+            }.getOrNull()
+            if (!pageHtml.isNullOrBlank()) {
+                val fromOg = parseInstagramOpenGraph(pageHtml, fallbackBase = pageUrl)
+                    ?: parseInstagramEmbed(pageHtml)
+                if (fromOg != null) return@runCatching fromOg
             }
         }
 
         throw IllegalStateException(
-            "Instagram membatasi akses otomatis untuk tautan ini (mungkin akun privat atau butuh login). Pastikan postingan bersifat publik lalu coba lagi."
+            "Tidak dapat mengambil media dari Instagram saat ini. Pastikan postingan/Reels bersifat publik (bukan akun privat atau Story) dan coba ulang beberapa saat lagi."
         )
     }
 
+    private fun fetchInstagramGraphQlPost(shortcode: String, docId: String): String {
+        val variables = "{\"shortcode\":\"$shortcode\",\"fetch_tagged_user_count\":null,\"hoisted_comment_id\":null,\"hoisted_reply_id\":null}"
+        val payload = "av=0&__d=www&__user=0&__a=1&__req=3&dpr=1&fb_api_caller_class=RelayModern" +
+            "&fb_api_req_friendly_name=PolarisPostActionLoadPostQueryQuery" +
+            "&variables=${URLEncoder.encode(variables, "UTF-8")}" +
+            "&doc_id=$docId"
+        val conn = (URL("https://www.instagram.com/api/graphql").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            instanceFollowRedirects = true
+            connectTimeout = 9_000
+            readTimeout = 14_000
+            setRequestProperty("User-Agent", UA_DESKTOP)
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            setRequestProperty("Accept", "*/*")
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            setRequestProperty("Origin", "https://www.instagram.com")
+            setRequestProperty("Referer", "https://www.instagram.com/p/$shortcode/")
+            setRequestProperty("X-IG-App-ID", "936619743392459")
+            setRequestProperty("X-ASBD-ID", "129477")
+            setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            setRequestProperty("X-FB-Friendly-Name", "PolarisPostActionLoadPostQueryQuery")
+        }
+        return try {
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                ?: throw IllegalStateException("HTTP ${conn.responseCode}")
+            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parseInstagramGraphQl(body: String): ResolvedMedia? {
+        return runCatching {
+            val root = JSONObject(body)
+            val data = root.optJSONObject("data") ?: return null
+            val media = data.optJSONObject("xdt_shortcode_media")
+                ?: data.optJSONObject("shortcode_media")
+                ?: return null
+
+            val videoUrl = media.optString("video_url").takeIf { it.startsWith("http") }
+            val displayUrl = media.optString("display_url").takeIf { it.startsWith("http") }
+            val imageList = linkedSetOf<String>()
+
+            val sidecar = media.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
+            if (sidecar != null) {
+                for (i in 0 until sidecar.length()) {
+                    val node = sidecar.optJSONObject(i)?.optJSONObject("node") ?: continue
+                    val nodeVideo = node.optString("video_url").takeIf { it.startsWith("http") }
+                    val nodeImg = node.optString("display_url").takeIf { it.startsWith("http") }
+                    if (nodeVideo != null && videoUrl == null && i == 0) {
+                        return ResolvedMedia(
+                            platform = MediaPlatform.INSTAGRAM,
+                            title = extractCaptionFromGraphQl(media, "Reels / Video Instagram"),
+                            author = extractOwnerFromGraphQl(media),
+                            videoUrl = nodeVideo,
+                            isWatermarkFree = true
+                        )
+                    }
+                    if (nodeImg != null) imageList.add(nodeImg)
+                }
+            }
+            if (videoUrl == null && imageList.isEmpty() && displayUrl != null) {
+                imageList.add(displayUrl)
+            }
+            if (videoUrl == null && imageList.isEmpty()) return null
+
+            ResolvedMedia(
+                platform = MediaPlatform.INSTAGRAM,
+                title = extractCaptionFromGraphQl(
+                    media,
+                    if (videoUrl != null) "Reels / Video Instagram" else "Foto Instagram"
+                ),
+                author = extractOwnerFromGraphQl(media),
+                durationSec = media.optDouble("video_duration", 0.0).toInt().coerceAtLeast(0),
+                videoUrl = videoUrl,
+                imageUrls = if (videoUrl == null) imageList.toList() else emptyList(),
+                isWatermarkFree = true
+            )
+        }.getOrNull()
+    }
+
+    private fun extractOwnerFromGraphQl(media: JSONObject): String {
+        val username = media.optJSONObject("owner")?.optString("username").orEmpty()
+        return if (username.isNotBlank()) "@$username" else "Instagram"
+    }
+
+    private fun extractCaptionFromGraphQl(media: JSONObject, fallback: String): String {
+        val edges = media.optJSONObject("edge_media_to_caption")?.optJSONArray("edges")
+        val text = edges?.optJSONObject(0)?.optJSONObject("node")?.optString("text").orEmpty().trim()
+        return text.ifBlank { fallback }.take(140)
+    }
+
+    private fun parseInstagramOpenGraph(html: String, fallbackBase: String): ResolvedMedia? {
+        val rawVideo = extractMeta(html, "og:video:secure_url")
+            ?: extractMeta(html, "og:video")
+            ?: extractMeta(html, "twitter:player:stream")
+        val rawImage = extractMeta(html, "og:image")
+            ?: extractMeta(html, "twitter:image")
+        val rawTitle = extractMeta(html, "og:description")
+            ?: extractMeta(html, "og:title")
+            ?: extractMeta(html, "twitter:title")
+            ?: "Post Instagram"
+        val authorRaw = extractMeta(html, "twitter:title") ?: ""
+        val author = matchFirstGroup(authorRaw, "@([A-Za-z0-9._]+)")?.let { "@$it" } ?: "Instagram"
+
+        val videoUrl = rawVideo?.let { resolveAbsoluteMediaUrl(unescapeUrl(it), fallbackBase) }
+        val imageUrl = rawImage?.let { resolveAbsoluteMediaUrl(unescapeUrl(it), fallbackBase) }
+
+        if (videoUrl.isNullOrBlank() && imageUrl.isNullOrBlank()) return null
+        // Skip generic login/placeholder logos from blocked responses
+        if (videoUrl.isNullOrBlank() && imageUrl != null &&
+            (imageUrl.contains("static.cdninstagram.com") || imageUrl.contains("rsrc.php"))
+        ) {
+            return null
+        }
+
+        // Resolve proxy redirect URLs (e.g., ddinstagram /videos/...) to direct CDN URL when possible
+        val finalVideo = videoUrl?.let { v ->
+            if (v.contains("ddinstagram.com") || v.contains("vxinstagram.com") || v.contains("kkinstagram.com")) {
+                followRedirects(v, userAgent = UA_BOT)
+            } else v
+        }
+        val finalImage = imageUrl?.let { img ->
+            if (img.contains("ddinstagram.com") || img.contains("vxinstagram.com") || img.contains("kkinstagram.com")) {
+                followRedirects(img, userAgent = UA_BOT)
+            } else img
+        }
+
+        return ResolvedMedia(
+            platform = MediaPlatform.INSTAGRAM,
+            title = unescapeHtml(rawTitle).trim().ifBlank {
+                if (!finalVideo.isNullOrBlank()) "Reels / Video Instagram" else "Foto Instagram"
+            }.take(140),
+            author = author,
+            videoUrl = finalVideo,
+            imageUrls = if (finalVideo.isNullOrBlank() && !finalImage.isNullOrBlank()) listOf(finalImage) else emptyList(),
+            isWatermarkFree = true
+        )
+    }
+
+    private fun resolveAbsoluteMediaUrl(raw: String, base: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        return if (clean.startsWith("http://") || clean.startsWith("https://")) clean
+        else runCatching { URL(URL(base), clean).toString() }.getOrNull()
+    }
+
     private fun extractInstagramShortcode(url: String): String? {
-        val pattern = Pattern.compile("instagram\\.com/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", Pattern.CASE_INSENSITIVE)
+        val pattern = Pattern.compile("instagram\\.com/(?:[^/]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", Pattern.CASE_INSENSITIVE)
         val matcher = pattern.matcher(url)
         return if (matcher.find()) matcher.group(1) else null
     }
 
     private fun parseInstagramEmbed(html: String): ResolvedMedia? {
         val unescaped = html
+            .replace("\\\\/", "/")
             .replace("\\/", "/")
             .replace("\\u0026", "&")
             .replace("\\u0025", "%")
+            .replace("\\u003d", "=")
+            .replace("\\u003D", "=")
+            .replace("\\u002f", "/")
+            .replace("\\u002F", "/")
             .replace("\\\"", "\"")
 
         val videoUrl = matchFirstGroup(unescaped, "\"video_url\"\\s*:\\s*\"(https://[^\"]+)\"")
+            ?: matchFirstGroup(unescaped, "\"playback_url\"\\s*:\\s*\"(https://[^\"]+)\"")
+            ?: matchFirstGroup(unescaped, "\"video_versions\"\\s*:\\s*\\[\\s*\\{[^}]*\"url\"\\s*:\\s*\"(https://[^\"]+)\"")
             ?: matchFirstGroup(html, "<video[^>]+src=\"(https://[^\"]+)\"")
             ?: matchFirstGroup(html, "data-video-url=\"(https://[^\"]+)\"")
 
         val imageUrls = linkedSetOf<String>()
-        matchFirstGroup(unescaped, "\"display_url\"\\s*:\\s*\"(https://[^\"]+)\"")?.let { imageUrls.add(unescapeUrl(it)) }
+        matchFirstGroup(unescaped, "\"display_url\"\\s*:\\s*\"(https://[^\"]+)\"")
+            ?.let { unescapeUrl(it) }
+            ?.takeIf { !it.contains("static.cdninstagram.com") && !it.contains("rsrc.php") }
+            ?.let { imageUrls.add(it) }
         if (imageUrls.isEmpty()) {
             matchFirstGroup(html, "class=\"EmbeddedMediaImage\"[^>]+src=\"(https://[^\"]+)\"")
                 ?.let { imageUrls.add(unescapeUrl(it)) }
@@ -290,14 +517,14 @@ private object MediaDownloadEngine {
 
     private fun extractMeta(html: String, property: String): String? {
         val p1 = Pattern.compile(
-            "<meta[^>]+(?:property|name)=\"${Pattern.quote(property)}\"[^>]+content=\"([^\"]+)\"",
+            "<meta[^>]+(?:property|name)=[\"']${Pattern.quote(property)}[\"'][^>]+content=[\"']([^\"']+)[\"']",
             Pattern.CASE_INSENSITIVE
         )
         val m1 = p1.matcher(html)
         if (m1.find()) return m1.group(1)
 
         val p2 = Pattern.compile(
-            "<meta[^>]+content=\"([^\"]+)\"[^>]+(?:property|name)=\"${Pattern.quote(property)}\"",
+            "<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:property|name)=[\"']${Pattern.quote(property)}[\"']",
             Pattern.CASE_INSENSITIVE
         )
         val m2 = p2.matcher(html)
@@ -311,6 +538,11 @@ private object MediaDownloadEngine {
 
     private fun unescapeHtml(s: String): String {
         return s.replace("&amp;", "&")
+            .replace("&#38;", "&")
+            .replace("&#x26;", "&")
+            .replace("&#x2F;", "/")
+            .replace("&#47;", "/")
+            .replace("&#x3D;", "=")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
             .replace("&lt;", "<")
@@ -318,18 +550,27 @@ private object MediaDownloadEngine {
     }
 
     private fun unescapeUrl(s: String): String {
-        return unescapeHtml(s).replace("\\u0026", "&").replace("\\/", "/")
+        return unescapeHtml(s)
+            .replace("\\\\/", "/")
+            .replace("\\/", "/")
+            .replace("\\u0026", "&")
+            .replace("\\u0025", "%")
+            .replace("\\u003d", "=")
+            .replace("\\u003D", "=")
+            .replace("\\u002f", "/")
+            .replace("\\u002F", "/")
     }
 
-    private fun followRedirects(urlStr: String): String {
+    private fun followRedirects(urlStr: String, userAgent: String = UA_MOBILE): String {
         var current = urlStr
-        repeat(4) {
+        repeat(5) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                requestMethod = "HEAD"
+                requestMethod = "GET"
                 connectTimeout = 8_000
                 readTimeout = 8_000
-                setRequestProperty("User-Agent", UA_MOBILE)
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept", "*/*")
             }
             try {
                 val code = conn.responseCode
@@ -348,6 +589,7 @@ private object MediaDownloadEngine {
 
     private fun httpGetText(
         urlStr: String,
+        userAgent: String = UA_MOBILE,
         timeoutConnectMs: Int = 10_000,
         timeoutReadMs: Int = 15_000,
         extraHeaders: Map<String, String> = emptyMap()
@@ -357,7 +599,7 @@ private object MediaDownloadEngine {
             instanceFollowRedirects = true
             connectTimeout = timeoutConnectMs
             readTimeout = timeoutReadMs
-            setRequestProperty("User-Agent", UA_MOBILE)
+            setRequestProperty("User-Agent", userAgent)
             extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {
@@ -389,11 +631,18 @@ private object MediaDownloadEngine {
                 instanceFollowRedirects = true
                 connectTimeout = 12_000
                 readTimeout = 35_000
-                setRequestProperty("User-Agent", UA_MOBILE)
+                setRequestProperty("User-Agent", if (platform == MediaPlatform.INSTAGRAM) UA_DESKTOP else UA_MOBILE)
+                if (platform == MediaPlatform.INSTAGRAM) {
+                    setRequestProperty("Referer", "https://www.instagram.com/")
+                }
             }
             try {
                 if (conn.responseCode !in 200..299) {
                     throw IllegalStateException("Unduhan ditolak server (HTTP ${conn.responseCode}).")
+                }
+                val responseType = conn.contentType?.lowercase(Locale.US).orEmpty()
+                if (responseType.startsWith("text/html") || responseType.startsWith("application/json")) {
+                    throw IllegalStateException("Server mengembalikan halaman web bukan file media. Tautan mungkin kedaluwarsa atau privat.")
                 }
                 val totalBytes = conn.contentLengthLong
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

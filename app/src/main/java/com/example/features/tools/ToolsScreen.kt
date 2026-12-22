@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,25 +27,23 @@ import com.example.ui.theme.LiquidGlassSegmentedTabs
 @Composable
 fun ToolsScreen(
     viewModel: HarmoniViewModel,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    isLandscape: Boolean = false
 ) {
     val subTab by viewModel.toolsSubTab.collectAsStateWithLifecycle()
     val safeSubTab = subTab.coerceIn(0, 5)
     val cs = MaterialTheme.colorScheme
-    val tabs = listOf("Kalkulator", "Konversi", "Alat Teks", "DNS", "Share", "Download")
+    val tabs = remember { listOf("Kalkulator", "Konversi", "Alat Teks", "DNS", "Share", "Download") }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isLandscape = maxWidth >= 560.dp
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = if (isLandscape) 12.dp else 16.dp,
-                    end = if (isLandscape) 12.dp else 16.dp,
-                    top = contentPadding.calculateTopPadding() + if (isLandscape) 4.dp else 10.dp
-                )
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(
+                start = if (isLandscape) 12.dp else 16.dp,
+                end = if (isLandscape) 12.dp else 16.dp,
+                top = contentPadding.calculateTopPadding() + if (isLandscape) 4.dp else 10.dp
+            )
+    ) {
             if (isLandscape) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -96,6 +95,5 @@ fun ToolsScreen(
                     else -> MediaDownloaderTab(contentPadding.calculateBottomPadding())
                 }
             }
-        }
     }
 }

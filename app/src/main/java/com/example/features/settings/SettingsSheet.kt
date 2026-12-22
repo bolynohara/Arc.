@@ -5,6 +5,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,13 +20,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FormatSize
@@ -36,6 +42,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -61,7 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,8 +80,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.HarmoniViewModel
+import com.example.core.data.DataBackupHelper
 import com.example.core.notifications.AdzanSoundOption
 import com.example.core.notifications.NotificationHelper
+import com.example.core.utils.DisplayRefreshRateHelper
 import com.example.core.utils.PrayerTimeCalculator
 import com.example.features.finance.FinanceCsvHelper
 import com.example.features.ibadah.AdzanSoundPickerDialog
@@ -82,8 +93,10 @@ import com.example.ui.theme.ExpenseRose
 import com.example.ui.theme.IncomeEmerald
 import com.example.ui.theme.LiquidGlassBadge
 import com.example.ui.theme.LiquidGlassCard
+import com.example.ui.theme.LocalLiquidGlassConfig
 import com.example.ui.theme.QuranFontOption
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.themeColorPresets
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -125,6 +138,9 @@ fun SettingsSheet(
     val activeAdzan = remember(settings.adzanSoundKey) {
         AdzanSoundOption.fromKey(settings.adzanSoundKey)
     }
+    val refreshInfo = remember(context) {
+        DisplayRefreshRateHelper.getDisplayRefreshInfo(context)
+    }
     val totalRecords = agenda.size + tasks.size + notes.size + journals.size + finances.size + savings.size
     val city = remember(
         settings.selectedCityId,
@@ -148,6 +164,47 @@ fun SettingsSheet(
             longitude = settings.customLongitude,
             utcOffsetHours = settings.customUtcOffset
         )
+    }
+
+    val backupCount = notes.size + tasks.size + finances.size
+    val backupSubtitle = "${notes.size} catatan • ${tasks.size} tugas • ${finances.size} transaksi"
+
+    val exportAllJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = DataBackupHelper.exportAllToJson(context, uri, notes, tasks, finances)
+                res.onSuccess { count ->
+                    Toast.makeText(
+                        context,
+                        "Backup JSON tersimpan ($count data: catatan, tugas & keuangan)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Gagal ekspor backup JSON", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val exportAllCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = DataBackupHelper.exportAllToCsv(context, uri, notes, tasks, finances)
+                res.onSuccess { count ->
+                    Toast.makeText(
+                        context,
+                        "Backup CSV tersimpan ($count data: catatan, tugas & keuangan)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Gagal ekspor backup CSV", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
@@ -270,14 +327,18 @@ fun SettingsSheet(
                     onCheckedChange = { viewModel.setDynamicColor(it) }
                 )
                 SettingsDivider()
-                val themeColorLabel = if (settings.useCustomThemeColor) {
-                    String.format(Locale.US, "#%06X", 0xFFFFFFL and settings.customThemeColor)
-                } else {
-                    if (settings.dynamicColor) "Otomatis" else "Default"
+                val matchedPreset = if (settings.useCustomThemeColor) {
+                    themeColorPresets.firstOrNull { it.argb == settings.customThemeColor }
+                } else null
+                val themeColorLabel = when {
+                    matchedPreset != null -> "${matchedPreset.name} • Glass"
+                    settings.useCustomThemeColor -> String.format(Locale.US, "#%06X", 0xFFFFFFL and settings.customThemeColor)
+                    settings.dynamicColor -> "Otomatis (Wallpaper)"
+                    else -> "Default Teal"
                 }
                 SettingsRowItem(
                     icon = Icons.Rounded.Palette,
-                    title = "Warna Tema",
+                    title = "Palet Warna Liquid Glass",
                     subtitle = themeColorLabel,
                     tag = "settings_theme_color_row",
                     trailing = {
@@ -304,6 +365,71 @@ fun SettingsSheet(
                     },
                     onClick = { showThemeColorDialog = true }
                 )
+                // Direct translucent glass palette chips (Emerald, Amethyst, Sunset, Ocean, etc.)
+                val glassConfig = LocalLiquidGlassConfig.current
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(themeColorPresets, key = { it.name }) { preset ->
+                        val isSelected = settings.useCustomThemeColor && settings.customThemeColor == preset.argb
+                        val pColor = Color(preset.argb)
+                        val sColor = Color(preset.secondaryArgb)
+                        val cardBg = if (isSelected) {
+                            pColor.copy(alpha = if (glassConfig.isDark) 0.28f else 0.16f)
+                        } else {
+                            if (glassConfig.isDark) Color.White.copy(alpha = 0.06f)
+                            else cs.surfaceContainerHigh.copy(alpha = 0.72f)
+                        }
+                        val cardBorder = if (isSelected) {
+                            pColor.copy(alpha = if (glassConfig.isDark) 0.85f else 0.65f)
+                        } else {
+                            cs.outlineVariant.copy(alpha = 0.38f)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(cardBg)
+                                .border(if (isSelected) 1.5.dp else 1.dp, cardBorder, RoundedCornerShape(16.dp))
+                                .clickable { viewModel.setCustomThemeColor(preset.argb) }
+                                .padding(horizontal = 11.dp, vertical = 8.dp)
+                                .testTag("palette_chip_${preset.name.lowercase(Locale.US)}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(pColor, sColor)))
+                                    .border(1.dp, Color.White.copy(alpha = 0.72f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "${preset.name} aktif",
+                                        tint = if (pColor.luminance() > 0.45f) Color(0xFF0F172A) else Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.name,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) cs.onSurface else cs.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
                 SettingsDivider()
                 SettingsSwitchRow(
                     icon = Icons.Rounded.Speed,
@@ -346,6 +472,78 @@ fun SettingsSheet(
                     tag = "settings_nav_labels_switch",
                     onCheckedChange = { viewModel.setNavShowLabels(it) }
                 )
+                SettingsDivider()
+                val appliedHz = refreshInfo.resolveAppliedHz(settings.targetRefreshRateHz)
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.Bolt,
+                    title = "Aktifkan Refresh Rate",
+                    subtitle = if (settings.refreshRateEnabled) {
+                        "Target ${settings.targetRefreshRateHz} fps • Layar maks ${refreshInfo.maxSupportedHz} Hz"
+                    } else {
+                        "Otomatis sistem • Layar maks ${refreshInfo.maxSupportedHz} Hz"
+                    },
+                    checked = settings.refreshRateEnabled,
+                    tag = "settings_refresh_rate_switch",
+                    onCheckedChange = { enabled ->
+                        viewModel.setRefreshRateEnabled(enabled)
+                        Toast.makeText(
+                            context,
+                            if (enabled) "Refresh rate ${refreshInfo.resolveAppliedHz(settings.targetRefreshRateHz)} fps diaktifkan"
+                            else "Refresh rate dikembalikan ke otomatis sistem",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+                AnimatedVisibility(visible = settings.refreshRateEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DisplayRefreshRateHelper.SELECTABLE_RATES.forEach { hz ->
+                                FilterChip(
+                                    selected = settings.targetRefreshRateHz == hz,
+                                    onClick = {
+                                        viewModel.setTargetRefreshRateHz(hz)
+                                        val actual = refreshInfo.resolveAppliedHz(hz)
+                                        Toast.makeText(
+                                            context,
+                                            if (hz > refreshInfo.maxSupportedHz) {
+                                                "Layar maks ${refreshInfo.maxSupportedHz} Hz — diterapkan $actual fps"
+                                            } else {
+                                                "Refresh rate diatur ke $actual fps"
+                                            },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "$hz fps",
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("refresh_rate_${hz}")
+                                )
+                            }
+                        }
+                        if (settings.targetRefreshRateHz > refreshInfo.maxSupportedHz) {
+                            Text(
+                                text = "Layar HP ini mendukung hingga ${refreshInfo.maxSupportedHz} Hz (aktif: $appliedHz Hz).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 2.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // BACAAN & FONT ARAB
@@ -438,6 +636,30 @@ fun SettingsSheet(
             // DATA & CADANGAN
             SettingsSectionLabel("DATA & CADANGAN")
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
+                SettingsRowItem(
+                    icon = Icons.Rounded.DataObject,
+                    title = "Ekspor Backup Lengkap (JSON)",
+                    subtitle = backupSubtitle,
+                    enabled = backupCount > 0,
+                    tag = "settings_export_all_json_btn",
+                    onClick = {
+                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                        exportAllJsonLauncher.launch("arc_backup_lengkap_$stamp.json")
+                    }
+                )
+                SettingsDivider()
+                SettingsRowItem(
+                    icon = Icons.Rounded.TableChart,
+                    title = "Ekspor Backup Lengkap (CSV)",
+                    subtitle = backupSubtitle,
+                    enabled = backupCount > 0,
+                    tag = "settings_export_all_csv_btn",
+                    onClick = {
+                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                        exportAllCsvLauncher.launch("arc_backup_lengkap_$stamp.csv")
+                    }
+                )
+                SettingsDivider()
                 SettingsRowItem(
                     icon = Icons.Rounded.Download,
                     title = "Ekspor CSV Keuangan",

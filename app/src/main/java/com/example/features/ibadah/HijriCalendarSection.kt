@@ -85,7 +85,8 @@ import kotlin.math.sin
 @Composable
 fun TimeAndHijriCalendarSection(
     viewModel: HarmoniViewModel,
-    bottomPadding: Dp
+    bottomPadding: Dp,
+    isTabVisibleProvider: () -> Boolean = { true }
 ) {
     val agenda by viewModel.agenda.collectAsStateWithLifecycle()
     val cs = MaterialTheme.colorScheme
@@ -99,8 +100,10 @@ fun TimeAndHijriCalendarSection(
 
     LaunchedEffect(Unit) {
         while (true) {
-            now = Calendar.getInstance()
-            delay(1000L)
+            delay(60_000L)
+            if (isTabVisibleProvider()) {
+                now = Calendar.getInstance()
+            }
         }
     }
 
@@ -114,7 +117,7 @@ fun TimeAndHijriCalendarSection(
     val jawaNow = remember(now.get(Calendar.DAY_OF_YEAR), hijriAdjustment) {
         JavaneseCalendar.fromCalendar(now, hijriAdjustment)
     }
-    val ramadhanCountdown = remember(now.timeInMillis / 1000L, hijriAdjustment) {
+    val ramadhanCountdown = remember(now.timeInMillis / 60_000L, hijriAdjustment) {
         HijriCalendar.calculateRamadhanCountdown(now, hijriAdjustment)
     }
     val upcomingEvents = remember(now.get(Calendar.DAY_OF_YEAR), hijriAdjustment) {
@@ -138,64 +141,13 @@ fun TimeAndHijriCalendarSection(
             )
         }
 
-        // 2. Live Analog + Digital Clock
+        // 2. Live Analog + Digital Clock (isolated 1-second tick so calendar never recomposes every second)
         item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    val h = now.get(Calendar.HOUR)
-                    val m = now.get(Calendar.MINUTE)
-                    val s = now.get(Calendar.SECOND)
-                    Canvas(modifier = Modifier.size(84.dp)) {
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val r = size.minDimension / 2f - 4.dp.toPx()
-                        drawCircle(color = cs.primary.copy(alpha = 0.12f), radius = r, center = center)
-                        drawCircle(color = cs.primary.copy(alpha = 0.4f), radius = r, center = center, style = Stroke(2.dp.toPx()))
-                        for (i in 0 until 12) {
-                            val ang = (i * 30.0 - 90.0) * PI / 180.0
-                            val p1 = Offset(center.x + (cos(ang) * r * 0.80f).toFloat(), center.y + (sin(ang) * r * 0.80f).toFloat())
-                            val p2 = Offset(center.x + (cos(ang) * r * 0.92f).toFloat(), center.y + (sin(ang) * r * 0.92f).toFloat())
-                            drawLine(color = cs.onSurface.copy(alpha = 0.55f), start = p1, end = p2, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                        }
-                        val hAng = ((h * 30 + m * 0.5) - 90.0) * PI / 180.0
-                        drawLine(cs.onSurface, center, Offset(center.x + (cos(hAng) * r * 0.48f).toFloat(), center.y + (sin(hAng) * r * 0.48f).toFloat()), 3.5.dp.toPx(), StrokeCap.Round)
-                        val mAng = ((m * 6 + s * 0.1) - 90.0) * PI / 180.0
-                        drawLine(cs.onSurface, center, Offset(center.x + (cos(mAng) * r * 0.68f).toFloat(), center.y + (sin(mAng) * r * 0.68f).toFloat()), 2.5.dp.toPx(), StrokeCap.Round)
-                        val sAng = ((s * 6) - 90.0) * PI / 180.0
-                        drawLine(cs.primary, center, Offset(center.x + (cos(sAng) * r * 0.78f).toFloat(), center.y + (sin(sAng) * r * 0.78f).toFloat()), 1.5.dp.toPx(), StrokeCap.Round)
-                        drawCircle(color = cs.primary, radius = 3.5.dp.toPx(), center = center)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = Formatters.clockTimeWithSec(now),
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 26.sp,
-                            color = cs.onSurface
-                        )
-                        Text(
-                            text = Formatters.fullIndonesianDate(now),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = cs.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LiquidGlassBadge(text = hijriNow.formatted, color = cs.primary)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        LiquidGlassBadge(
-                            text = "${jawaNow.weton} • Neptu ${jawaNow.neptu}",
-                            color = cs.tertiary
-                        )
-                    }
-                }
-            }
+            LiveCalendarClockCard(
+                hijriLabel = hijriNow.formatted,
+                wetonLabel = "${jawaNow.weton} • Neptu ${jawaNow.neptu}",
+                isTabVisibleProvider = isTabVisibleProvider
+            )
         }
 
         // 3. Calendar mode switch (Hijriah / Masehi)
@@ -542,6 +494,84 @@ fun TimeAndHijriCalendarSection(
         // 7. Customizable World Clock
         item {
             WorldClockCard(viewModel = viewModel, now = now)
+        }
+    }
+}
+
+@Composable
+private fun LiveCalendarClockCard(
+    hijriLabel: String,
+    wetonLabel: String,
+    isTabVisibleProvider: () -> Boolean = { true }
+) {
+    val cs = MaterialTheme.colorScheme
+    var tickNow by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            if (isTabVisibleProvider()) {
+                tickNow = Calendar.getInstance()
+            }
+        }
+    }
+    val dateLabel = remember(tickNow.get(Calendar.DAY_OF_YEAR), tickNow.get(Calendar.YEAR)) {
+        Formatters.fullIndonesianDate(tickNow)
+    }
+
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            val h = tickNow.get(Calendar.HOUR)
+            val m = tickNow.get(Calendar.MINUTE)
+            val s = tickNow.get(Calendar.SECOND)
+            Canvas(modifier = Modifier.size(84.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val r = size.minDimension / 2f - 4.dp.toPx()
+                drawCircle(color = cs.primary.copy(alpha = 0.12f), radius = r, center = center)
+                drawCircle(color = cs.primary.copy(alpha = 0.4f), radius = r, center = center, style = Stroke(2.dp.toPx()))
+                for (i in 0 until 12) {
+                    val ang = (i * 30.0 - 90.0) * PI / 180.0
+                    val p1 = Offset(center.x + (cos(ang) * r * 0.80f).toFloat(), center.y + (sin(ang) * r * 0.80f).toFloat())
+                    val p2 = Offset(center.x + (cos(ang) * r * 0.92f).toFloat(), center.y + (sin(ang) * r * 0.92f).toFloat())
+                    drawLine(color = cs.onSurface.copy(alpha = 0.55f), start = p1, end = p2, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                }
+                val hAng = ((h * 30 + m * 0.5) - 90.0) * PI / 180.0
+                drawLine(cs.onSurface, center, Offset(center.x + (cos(hAng) * r * 0.48f).toFloat(), center.y + (sin(hAng) * r * 0.48f).toFloat()), 3.5.dp.toPx(), StrokeCap.Round)
+                val mAng = ((m * 6 + s * 0.1) - 90.0) * PI / 180.0
+                drawLine(cs.onSurface, center, Offset(center.x + (cos(mAng) * r * 0.68f).toFloat(), center.y + (sin(mAng) * r * 0.68f).toFloat()), 2.5.dp.toPx(), StrokeCap.Round)
+                val sAng = ((s * 6) - 90.0) * PI / 180.0
+                drawLine(cs.primary, center, Offset(center.x + (cos(sAng) * r * 0.78f).toFloat(), center.y + (sin(sAng) * r * 0.78f).toFloat()), 1.5.dp.toPx(), StrokeCap.Round)
+                drawCircle(color = cs.primary, radius = 3.5.dp.toPx(), center = center)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = Formatters.clockTimeWithSec(tickNow),
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    color = cs.onSurface
+                )
+                Text(
+                    text = dateLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidGlassBadge(text = hijriLabel, color = cs.primary)
+                }
+                Spacer(Modifier.height(4.dp))
+                LiquidGlassBadge(
+                    text = wetonLabel,
+                    color = cs.tertiary
+                )
+            }
         }
     }
 }

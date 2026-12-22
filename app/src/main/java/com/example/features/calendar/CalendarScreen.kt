@@ -22,21 +22,20 @@ import com.example.features.ibadah.TimeAndHijriCalendarSection
 @Composable
 fun CalendarScreen(
     viewModel: HarmoniViewModel,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    isLandscape: Boolean = false,
+    isTabVisibleProvider: () -> Boolean = { true }
 ) {
     val cs = MaterialTheme.colorScheme
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isLandscape = maxWidth >= 560.dp
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = if (isLandscape) 12.dp else 16.dp,
-                    end = if (isLandscape) 12.dp else 16.dp,
-                    top = contentPadding.calculateTopPadding() + if (isLandscape) 4.dp else 10.dp
-                )
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(
+                start = if (isLandscape) 12.dp else 16.dp,
+                end = if (isLandscape) 12.dp else 16.dp,
+                top = contentPadding.calculateTopPadding() + if (isLandscape) 4.dp else 10.dp
+            )
+    ) {
             if (isLandscape) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -73,8 +72,8 @@ fun CalendarScreen(
 
             TimeAndHijriCalendarSection(
                 viewModel = viewModel,
-                bottomPadding = contentPadding.calculateBottomPadding()
+                bottomPadding = contentPadding.calculateBottomPadding(),
+                isTabVisibleProvider = isTabVisibleProvider
             )
-        }
     }
 }

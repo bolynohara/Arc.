@@ -84,15 +84,15 @@ import com.example.ui.theme.WarningAmber
 @Composable
 fun ProductivityScreen(
     viewModel: HarmoniViewModel,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    isLandscape: Boolean = false
 ) {
     val subTab by viewModel.productivitySubTab.collectAsStateWithLifecycle()
     val cs = MaterialTheme.colorScheme
     var showAddDialog by remember { mutableStateOf(false) }
+    val tabs = remember { listOf("Agenda", "Tugas", "Catatan", "Jurnal", "Aktivitas", "Kebiasaan", "Heatmap") }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isLandscape = maxWidth >= 560.dp
-        val tabs = listOf("Agenda", "Tugas", "Catatan", "Jurnal")
+    Box(modifier = Modifier.fillMaxSize()) {
 
         Column(
             modifier = Modifier
@@ -148,25 +148,39 @@ fun ProductivityScreen(
                     0 -> AgendaTab(viewModel, contentPadding.calculateBottomPadding())
                     1 -> TasksTab(viewModel, contentPadding.calculateBottomPadding())
                     2 -> NotesTab(viewModel, contentPadding.calculateBottomPadding())
-                    else -> JournalTab(viewModel, contentPadding.calculateBottomPadding())
+                    3 -> JournalTab(viewModel, contentPadding.calculateBottomPadding())
+                    4 -> ActivityTrackerTab(viewModel, contentPadding.calculateBottomPadding())
+                    5 -> HabitStreakTab(
+                        viewModel = viewModel,
+                        bottomPadding = contentPadding.calculateBottomPadding(),
+                        onOpenAddDialog = { showAddDialog = true }
+                    )
+                    else -> MonthlyHeatmapTab(
+                        viewModel = viewModel,
+                        bottomPadding = contentPadding.calculateBottomPadding(),
+                        onOpenHabits = { viewModel.setProductivitySubTab(5) },
+                        onOpenActivities = { viewModel.setProductivitySubTab(4) }
+                    )
                 }
             }
         }
 
-        FloatingActionButton(
-            onClick = { showAddDialog = true },
-            containerColor = cs.primary,
-            contentColor = cs.onPrimary,
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    end = 20.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 16.dp
-                )
-                .testTag("prod_fab_add")
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = "Tambah item baru")
+        if (subTab != 4 && subTab != 6) {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = cs.primary,
+                contentColor = cs.onPrimary,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = 20.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 16.dp
+                    )
+                    .testTag("prod_fab_add")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Tambah item baru")
+            }
         }
     }
 
@@ -193,13 +207,21 @@ fun ProductivityScreen(
                     showAddDialog = false
                 }
             )
-            else -> AddJournalDialog(
+            3 -> AddJournalDialog(
                 onDismiss = { showAddDialog = false },
                 onSave = {
                     viewModel.saveJournal(it)
                     showAddDialog = false
                 }
             )
+            5 -> AddEditHabitDialog(
+                onDismiss = { showAddDialog = false },
+                onSave = {
+                    viewModel.saveHabit(it)
+                    showAddDialog = false
+                }
+            )
+            else -> Unit
         }
     }
 }

@@ -31,18 +31,19 @@ enum class ThemeMode(val label: String) {
 
 data class ThemeColorPreset(
     val name: String,
-    val argb: Long
+    val argb: Long,
+    val secondaryArgb: Long = argb
 )
 
 val themeColorPresets = listOf(
-    ThemeColorPreset("Teal", 0xFF0A7E78),
-    ThemeColorPreset("Biru", 0xFF0284C7),
-    ThemeColorPreset("Indigo", 0xFF4F46E5),
-    ThemeColorPreset("Ungu", 0xFF7C3AED),
-    ThemeColorPreset("Mawar", 0xFFE11D48),
-    ThemeColorPreset("Oranye", 0xFFEA580C),
-    ThemeColorPreset("Amber", 0xFFD97706),
-    ThemeColorPreset("Zamrud", 0xFF059669)
+    ThemeColorPreset("Emerald", 0xFF059669, 0xFF34D399),
+    ThemeColorPreset("Amethyst", 0xFF7C3AED, 0xFFC084FC),
+    ThemeColorPreset("Sunset", 0xFFEA580C, 0xFFFB7185),
+    ThemeColorPreset("Ocean", 0xFF0284C7, 0xFF38BDF8),
+    ThemeColorPreset("Teal", 0xFF0A7E78, 0xFF2DD4BF),
+    ThemeColorPreset("Indigo", 0xFF4F46E5, 0xFF818CF8),
+    ThemeColorPreset("Rose", 0xFFE11D48, 0xFFFB7185),
+    ThemeColorPreset("Amber", 0xFFD97706, 0xFFFBBF24)
 )
 
 data class LiquidGlassConfig(

@@ -6,4 +6,7 @@
     <cache-path
         name="qr_images"
         path="qrcodes/" />
+    <cache-path
+        name="weekly_posters"
+        path="posters/" />
 </paths>

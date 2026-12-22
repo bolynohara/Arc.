@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -200,6 +201,10 @@ fun DoaWiridSection(
         val currentCount = counters[activeItem.id] ?: 0
 
         BackHandler { selectedItemId = null }
+        DisposableEffect(Unit) {
+            viewModel.setInReaderView(true)
+            onDispose { viewModel.setInReaderView(false) }
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

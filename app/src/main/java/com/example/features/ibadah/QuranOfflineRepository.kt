@@ -25,11 +25,13 @@ object QuranOfflineRepository {
         return File(cacheDir(context), "surah_$surahNumber.json")
     }
 
-    fun getCachedSurahNumbers(context: Context): Set<Int> {
+    private val SURAH_FILE_REGEX = Regex("^surah_(\\d+)\\.json$")
+
+    suspend fun getCachedSurahNumbers(context: Context): Set<Int> = withContext(Dispatchers.IO) {
         val dir = cacheDir(context)
-        val files = dir.listFiles() ?: return emptySet()
-        return files.mapNotNull { file ->
-            val match = Regex("^surah_(\\d+)\\.json$").matchEntire(file.name)
+        val files = dir.listFiles() ?: return@withContext emptySet()
+        files.mapNotNull { file ->
+            val match = SURAH_FILE_REGEX.matchEntire(file.name)
             val num = match?.groupValues?.getOrNull(1)?.toIntOrNull()
             if (num != null && num in 1..114 && file.length() > 10L) num else null
         }.toSet()

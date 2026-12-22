@@ -142,3 +142,49 @@ interface CalcHistoryDao {
     @Query("DELETE FROM calc_history")
     suspend fun clearAll()
 }
+
+@Dao
+interface ActivityDao {
+    @Query("SELECT * FROM activity_records ORDER BY startedAtMillis DESC")
+    fun observeAll(): Flow<List<ActivityRecord>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: ActivityRecord): Long
+
+    @Delete
+    suspend fun delete(item: ActivityRecord)
+
+    @Query("DELETE FROM activity_records")
+    suspend fun clearAll()
+}
+
+@Dao
+interface HabitDao {
+    @Query("SELECT * FROM habit_items ORDER BY createdAt ASC")
+    fun observeAllHabits(): Flow<List<HabitItem>>
+
+    @Query("SELECT * FROM habit_completions ORDER BY dateKey DESC")
+    fun observeAllCompletions(): Flow<List<HabitCompletion>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHabit(item: HabitItem): Long
+
+    @Update
+    suspend fun updateHabit(item: HabitItem)
+
+    @Delete
+    suspend fun deleteHabit(item: HabitItem)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCompletion(item: HabitCompletion)
+
+    @Query("DELETE FROM habit_completions WHERE habitId = :habitId AND dateKey = :dateKey")
+    suspend fun deleteCompletion(habitId: Int, dateKey: String)
+
+    @Query("DELETE FROM habit_completions")
+    suspend fun clearAllCompletions()
+
+    @Query("DELETE FROM habit_items")
+    suspend fun clearAllHabits()
+}
+
